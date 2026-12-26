@@ -676,6 +676,8 @@ static void simple(node ***q)
 		if (isword("pin")) { node *p; next(); p = whole_(climb(1)); hardware(q, p); return; }
 		if (isword("del")) { node *l; next(); l = postfix(); if (any(l->t)) return; if (l->op == N_DEREF && l->a->op == N_CALL && l->a->a->op == N_FUNC && !strcmp(l->a->a->s->nm->s_, "pl_get")) { node *c = l->a; c->a = var(library("pl_unkey", c->a->t)); c->s = NULL; c->t = &t_void; pokes++; emit(q, stm(c)); return; } if (l->op == N_DEREF && l->a->op == N_ADD && l->a->b->op == N_SHL) ; oops("del takes d[key] away; for lists: l.pop(position)", NULL); }
 		if (isword("raise")) { node *v; next(); if (x.tok == L_NAME && follows() == '(' && !findef(x.nm, home) && !entry(x.nm->s_, 0) && !among(special_, x.nm->s_)) { next(); next(); v = x.tok == ')' ? cast(text("error", 5), &t_text) : expr(); want(')'); } else v = expr(); emit(q, stm(lib("pl_raise", &t_void, text_(v), here(), NULL, NULL))); return; }
+		if (isword("reply") && nx != '(') { node *t, *k = cast(text("", 0), &t_text); next(); t = text_(expr()); if (skip(',')) k = text_(expr()); emit(q, stm(lib("pl_reply", &t_void, t, k, NULL, NULL))); return; }
+		if (isword("send") && nx != '(') { next(); emit(q, stm(lib("pl_send", &t_void, text_(expr()), NULL, NULL, NULL))); return; }
 		if (isword("import") || isword("from")) { import_(q); return; }
 	}
 	if (isword("led") && nx == '=') { next(); hardware(q, NULL); return; }
