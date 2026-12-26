@@ -21,7 +21,7 @@ when pin 15 rises:
 when serial:
     heard += 1
     print "heard: " + receive()
-every 100 ms:
+every 600 ms:
     print falls > 5, rises > 5, abs(falls - rises) < 3, heard
     pixels(2, [0xff0000, 0x00ff00, 0x0000ff])
     start = micros()

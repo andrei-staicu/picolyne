@@ -1,18 +1,15 @@
 #!/bin/picolyne
-# A page with the temperature and a switch for the light. Open http://ADDRESS:8080 (ADDRESS: see `wifi`).
+# A page with the temperature and a switch for the light. Open http://pico.local/temp
 page = """<title>Pico</title><meta name=viewport content="width=device-width">
-<h1>TEMP C</h1><p><a href="/on">light on</a> <a href="/off">light off</a>"""
+<h1>TEMP C</h1><p><a href="?light=on">light on</a> <a href="?light=off">light off</a>"""
 visits = 0
 
 def show():
     visits += 1
     reply page.replace("TEMP", "{temp():.1f}")
 
-when request "/": show()
-when request "/on":
-    led on
+when request "/temp":
+    if query("light") == "on": led on
+    if query("light") == "off": led off
     show()
-when request "/off":
-    led off
-    show()
-when request "/json": reply '{"temp": {temp():.1f}, "visits": {visits}}'
+when request "/temp.json": reply '{"temp": {temp():.1f}, "visits": {visits}}'

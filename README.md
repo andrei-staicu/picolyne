@@ -183,7 +183,7 @@ An index outside of a list, a missing key, a division by zero, a text that is no
     when pin 14 falls:            # rises, changes: the chip remembers it, none is missed between two looks
     when input:                   # a line was typed: input() has it
     when serial:                  # a line came in on the serial port: receive() has it
-    when request "/light":        # a web browser asks for this page; "/api/*" for all that begin like this
+    when request "/light":        # a web browser asks for http://pico.local/light
     when fetched:                 # an answer from start_fetch(url): fetched() has it, "" if there is none
 
 They stand at the left edge and wait their turn: the main program runs to its end, then the events take over until `stop` or Ctrl-C. Conditions are looked at about 100 times a second. One event runs at a time, so two of them never change a variable at the same moment; one that takes long makes the others wait.
@@ -212,9 +212,10 @@ The serial port has no memory of its own beyond 32 characters: at 9600 baud a lo
 | `fetch(url)`, `fetch(url, data)` | what a server answers, http or https; with data it is a POST; an error when it fails |
 | `start_fetch(url)`, `when fetched:` | the same without waiting |
 | `json(text, "main.temp")`, `json(text, "list.0.name")` | one value out of JSON, as a text |
-| `serve(80)` | which port `when request` listens on, 8080 without it |
 | `reply "text"` | answers a request; what begins with `<` is a page, with `{` or `[` JSON |
 | `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
+
+The pages are at `http://pico.local`, one request at a time. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages.
 
 ## More functions
 Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3.
@@ -232,7 +233,7 @@ Files and the system: `read(file) write(file, text) append(file, text) exists(fi
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. A program of 700 lines (25 KB) needs 220 KB of memory to compile, about all that is free; one of 90 lines needs 100 KB. A loop over a list of records or lists may add elements to that list, but should not take any away.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 150 KB for one of 350; one of 700 lines (25 KB) needs 220 KB and did not fit on the simulated board. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.
