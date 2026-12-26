@@ -1,0 +1,13 @@
+{
+  "name": "picolyne",
+  "displayName": "PicoLyne",
+  "description": "Colours and indentation for PicoLyne, the language of PicoLinux on the Raspberry Pi Pico 2 W",
+  "version": "1.0.0",
+  "publisher": "local",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{ "id": "picolyne", "aliases": ["PicoLyne"], "extensions": [".lyne"], "firstLine": "^#!.*picolyne", "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "picolyne", "scopeName": "source.picolyne", "path": "./syntaxes/picolyne.tmLanguage.json" }]
+  }
+}

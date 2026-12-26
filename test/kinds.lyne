@@ -1,0 +1,69 @@
+# records with texts and lists in them, functions that return them
+record Room:
+    name = "nobody"
+    size = 0
+    warm = false
+    seen = []
+    tags = {}
+
+def grow(r, by=1):
+    r.size += by
+    r.seen.append(r.size)
+    r.name += "+"
+
+def make(name, size):
+    r = Room()
+    r.name = name.upper()
+    r.size = size
+    r.seen.append(size)
+    r.tags[name] = size
+    return r
+
+a = Room()
+b = make("hall", 12.5)
+grow(a)
+grow(b, by=2)
+grow(b)
+print a
+print b
+print a.name, b.name, b.tags["hall"], len(b.seen), b.seen[-1]
+house = [a, b]
+house.append(make("attic", 3))
+house.append(Room("cellar", 7, warm=true))
+house.append(Room(size=1))
+house[0].name = "door"
+print a.name, house[0].name, [r.name for r in house], sum(r.size for r in house)
+for r in house:
+    r.size = r.size * 2
+    r.seen.append(0)
+print [r.size for r in house], [len(r.seen) for r in house]
+house.sort(key=size)
+print [r.name for r in house]
+house.sort(key=name, reverse=true)
+print [r.name for r in house]
+c = house.pop()
+print c.name, c.size, len(house)
+c = b
+c.name = "copy"
+print b.name, c.name
+print make("x", 1).name, make("yy", 2).seen
+rooms = {"a": a}
+rooms["b"] = b
+rooms["a"].size = 77
+print rooms["a"].size, a.size, len(rooms), rooms["b"].name
+for k, r in rooms.items(): print k, r.name, r.warm
+def longest(l):
+    best = l[0]
+    for r in l:
+        if len(r.name) > len(best.name): best = r
+    return best
+print longest(house).name
+n = 0
+for i in range(3000):
+    r2 = make("room " + str(i), i)
+    grow(r2)
+    n += len(r2.name) + len(r2.seen) + len(r2.tags)
+print n
+house[1] = Room("new")
+print house[1].name, house[1]
+print "{house[1].name:>6}|{c.size:.1f}|{house[0].size=}"

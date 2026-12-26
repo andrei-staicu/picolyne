@@ -1,0 +1,70 @@
+# dictionaries, lists in lists, comprehensions: this file is Python, too
+ages = {"ann": 31, "bob": 25}
+ages["cid"] = 40
+ages["bob"] += 1
+print(len(ages), ages["bob"], "ann" in ages, "zoe" in ages, "zoe" not in ages)
+for name in ages: print(name, ages[name], end="; ")
+print()
+for name, age in ages.items():
+    print(name, age + 1)
+print(ages.get("zoe", -1), ages.get("ann", -1), sum(ages.values()), sorted(ages.keys()))
+del ages["ann"]
+print(len(ages), list(ages.keys()), max(ages.values()))
+count = {}
+for w in "the cat and the dog and the bird".split():
+    count[w] = count.get(w, 0) + 1
+for w in sorted(count): print(w, count[w], end=" ")
+print()
+square = {}
+for i in range(200): square[i * 7] = i * i
+print(len(square), square[7 * 150], 5 in square, 700 in square)
+for i in range(0, 200, 2): del square[i * 7]
+print(len(square), 0 in square, square[7], sum(square.values()))
+grid = [[0] * 4 for y in range(3)]
+grid[1][2] = 5
+grid[2][3] += 7
+grid[0].append(9)
+for row in grid: print(row, len(row), sum(row))
+for row in grid: row[0] = 1
+print(grid, grid[1][-2])
+groups = {"a": [1, 2], "b": []}
+groups["b"].append(3)
+groups["c"] = [4]
+groups["c"].append(5)
+print(groups["a"], groups["b"], groups["c"], len(groups))
+print([x * x for x in range(8) if x % 2 == 1], [w.upper() for w in ["a", "bc"]], [[j for j in range(i)] for i in range(4)])
+print([a + b for a in [1, 2] for b in [10, 20]], {k: v * 2 for k, v in {"x": 1}.items()}["x"], sum(x * x for x in range(5)))
+l = [5, 3, 8, 1, 9, 2]
+print(l[1:4], l[:2], l[-2:], l[::2], l[::-1], l[4:1:-1], l[10:], "abcdef"[::-1], "abcdef"[1:5:2])
+m = l + [7] * 2
+m += [0]
+m.extend([4, 4])
+print(m, m.count(4), m.index(7), l == [5, 3, 8, 1, 9, 2], l != m, [1, 2] < [1, 3])
+m.remove(8)
+m.sort(reverse=True)
+print(m)
+print(m.pop(0), m.pop())
+for i, v in enumerate(["x", "y"]): print(i, v, end=" ")
+for i, v in enumerate([7, 8], 1): print(i, v, end=" ")
+for a, b in zip([1, 2, 3], ["p", "q"]): print(a, b, end=" ")
+for c in reversed([1, 2, 3]): print(c, end=" ")
+print()
+print(any(x > 8 for x in l), all(x > 0 for x in l), min(l), max("pear", "apple"), min(3, 1, 2), sorted("b,a,c".split(",")))
+words = ["delta", "alpha", "charlie"]
+for w in words: w = w + "!"
+print(words, "-".join(w[0] for w in words))
+def change(d, l):
+    d["new"] = 1
+    l[0] = 100
+    l = [1]
+    l.append(2)
+    return len(l)
+d = {"old": 0}
+print(change(d, l), len(d), d["new"], l[0], len(l))
+t = ""
+for i in range(300): t += str(i % 10)
+print(len(t), t[-5:], t.count("7"))
+aa = [1, 2]
+bb = aa[:]
+bb.append(3)
+print(aa, bb, (1, 2)[1], "end")

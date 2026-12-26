@@ -1,0 +1,64 @@
+10
+2.5
+hi 2.5
+12
+ababab
+[1, 2, 3]
+0
+0
+1
+1
+2
+4
+error: there is no 'cuont'
+    cuont
+    ^
+error: no element 7 in a list of 3
+13
+{"a": 1, "b": 2}
+[1, 9, 3, 0.5]
+big
+16
+ABCDEF
+Ball(x=7, name=b)
+ball
+[7, 3]
+error: a text and a whole number cannot be added: use "..{x}.." or str(x)
+    y = "a" + 5
+            ^
+3
+tools is ready
+4
+8
+13
+110
+10.5
+error: division by zero
+0
+text
+0
+1
+2
+5
+3
+2.5
+error: 'x' is a number with a fraction and cannot also be a list of lists
+    x = [[1, 2], [3]]
+    ^
+error: only texts, lists and dictionaries have elements
+    x[1].append(4)
+     ^
+2.5
+error: len needs a text, a list or a dictionary, not a number with a fraction
+    len(x)
+        ^
+[1, 9, 3, 0.5]
+error: oops
+error: something is missing at the end of this line
+    1 +
+       ^
+a b!
+error: enough
+4
+end
+

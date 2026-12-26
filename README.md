@@ -2,7 +2,7 @@
 
 # PicoLyne
 
-A small language made for this board. It reads like Python, and the compiler that runs on the Pico itself turns it into native ARM code. There is no interpreter and no virtual machine, and nothing to install on a computer.
+A small language made for one board, the Raspberry Pi Pico 2 W with PicoLinux. It reads like Python. The compiler runs on the board and turns a program into native ARM code in a few hundredths of a second: there is no interpreter and no virtual machine, and nothing to install on a computer.
 
     # blink.lyne
     speed = 500
@@ -14,82 +14,181 @@ A small language made for this board. It reads like Python, and the compiler tha
         speed = speed // 2 if speed > 50 else 500
         print "now every {speed} ms"
 
-    picolyne blink.lyne                    # compiles and runs it, in a few hundredths of a second
-    picolyne -o /usr/local/bin/blink blink.lyne    # makes a command of it: this one has 340 bytes
+A web page with the temperature and a switch for the light is not much longer:
 
-`#!/bin/picolyne` as the first line makes a file a command, too. In `nano` and `vi`, files that end in `.lyne` get help with the indentation.
+    when request "/":
+        reply "<h1>{temp():.1f} C</h1><a href=/on>light on</a>"
+    when request "/on":
+        led on
+        reply "it is on"
+
+## The first five minutes
+Log in to the board and type `picolyne`. Every line is compiled and runs at once:
+
+    >>> led on
+    >>> temp()
+    27.0914
+    >>> l = [3, 1, 2]
+    >>> sorted(l), sum(l)
+    [1, 2, 3] 6
+    >>> for i in range(3): print i * i
+    0
+    1
+    4
+
+The arrows bring earlier lines back, `help` shows examples, Ctrl-C ends what is running, `stop` or Ctrl-D leaves. A program is a file: write it with `nano blink.lyne` (it helps with the indentation), then
+
+    picolyne blink.lyne                            # compiles and runs it
+    picolyne -o /usr/local/bin/blink blink.lyne    # makes a command of it: this one has 292 bytes
+
+`#!/bin/picolyne` as the first line and `chmod +x` make a file a command, too. More programs are in `/usr/share/examples`.
+
+When something is wrong, the compiler shows the place and what was probably meant:
+
+    blink.lyne:5: error: there is no function 'tepm'. Is it 'temp'?
+        print tepm()
+              ^
 
 ## Why another one
-- **Fast.** Types are found by the compiler, not written: `x = 5` is a machine word in a register, a list of numbers is an array. A function is made once for each set of types that it is called with. Fractions are calculated by the processor's floating-point unit, which is one instruction for an addition.
-- **No pauses.** Texts and lists belong to a variable and go away with it, so there is no garbage collector.
-- **Events are part of the language.** `every 2 s:` and `when pin 14 == 0:` replace timers, interrupts and loops with `sleep`.
-- **Small.** The compiler and the C library have 125 KB of flash together, shared with `cc`; programs begin at a few hundred bytes.
+- **Fast.** Kinds are found by the compiler, not written: `x = 5` is a machine word in a register, a list of numbers is an array. A function is made once for each set of kinds that it is called with.
+- **No pauses.** Texts, lists and dictionaries belong to a variable and go away with it. There is no garbage collector that stops the program for a moment.
+- **Events are part of the language.** `every 2 s:`, `when pin 14 falls:`, `when request "/":`, `when input:` replace timers, interrupts, sockets and loops with `sleep`. They all work in one program at the same time.
+- **Mistakes are found early.** A misspelled name or a text where a number belongs is an error before the program starts, not after an hour.
 - **It is Linux around it.** Several programs run at once, a broken one dies alone, and `run("wifi")` or `fetch("https://..")` are one line.
 
-| Microseconds, in the emulator | PicoLyne | `cc` on the board | gcc -O2 |
+### Compared with MicroPython
+The same text (`test/speed.lyne`, ten small jobs) on the same simulated board at 150 MHz, in microseconds:
+
+| | PicoLyne | MicroPython 1.29 | with `@micropython.native` | PicoLyne is faster than MicroPython by |
+|---|---|---|---|---|
+| Mandelbrot set, fractions | 4 096 | 788 017 | 709 025 | 192 x |
+| `fib(18)`, 8361 calls | 867 | 51 862 | 35 569 | 60 x |
+| primes below 8192 | 1 870 | 97 757 | 49 264 | 52 x |
+| bubble sort of 150 numbers | 2 034 | 150 406 | 96 127 | 74 x |
+| 2000 fractions into a list, their average | 1 131 | 30 984 | 25 735 | 27 x |
+| matrix 12 x 12, lists in lists | 617 | 13 279 | 9 008 | 22 x |
+| dictionary with 1000 numbers, 3000 searches | 4 128 | 217 848 | 211 234 | 53 x |
+| a text grows by 500 pieces | 3 746 | 131 354 | 118 388 | 35 x |
+| `sort()` of 1000 numbers | 1 620 | 8 730 | 7 536 | 5 x |
+| counting words: split and dictionary | 2 080 | 7 502 | 7 047 | 4 x |
+
+How this was measured, so that you can judge it: both were run in the emulator rp2350js, not on a real chip, and the emulator does not count the waiting time for the flash. MicroPython 1.29.0 was built from its sources for `RPI_PICO2` with its normal settings, `test/speed.sh` types the program into it. PicoLyne's whole numbers have 32 bits and wrap around, MicroPython's grow; its fractions are 32 bits in both. `@micropython.viper` can be faster than `native` for whole numbers, but the program has to be written for it with types. MicroPython runs on many boards, has classes, exceptions of many kinds and a big library: if you need those, use it.
+
+Against C, on the same board (`test/bench.lyne`, `test/c/bench.c` in PicoLinux):
+
+| Microseconds | PicoLyne | `cc` on the board | gcc -O2 |
 |---|---|---|---|
-| Mandelbrot set, 48 x 24, 50 steps, fractions | 4192 | 4192 | 3509 |
-| `fib(18)`, 8361 function calls | 1341 | 1164 | 553 |
-| primes below 8192 | 3279 | 1591 | 1213 |
+| Mandelbrot set | 4 096 | 4 235 | 3 509 |
+| `fib(18)` | 867 | 896 | 553 |
+| primes below 8192 | 1 861 | 1 598 | 1 213 |
 
-(`test/bench.lyne` here and `test/c/bench.c` in PicoLinux. PicoLyne checks every index and every division, the others do not.)
+PicoLyne checks every index and every division, the others do not.
 
-What it does not try to be: compatible with Python. The same text often runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, dictionaries, exceptions or imports.
+### What it does not try to be
+Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. `4 / 2` prints `2`, and texts inside of a printed list have double quotes.
 
+# The language
 ## Values
 | | |
 |---|---|
 | whole numbers | `42`, `0xff`, `0b101`, `1_000`: 32 bits, from -2147483648 to 2147483647, wrapping around |
 | numbers with a fraction | `3.14`, `2e-3`: 32 bits, about 7 digits |
-| `true`, `false` | |
+| `true`, `false` | also `True`, `False` |
 | texts | `"..."` or `'...'`, `"""several lines"""`, `\n \t \e \x41`; bytes, not letters, are counted |
-| lists | `[1, 2, 3]`, all elements of one kind |
+| lists | `[1, 2, 3]`, all elements of one kind; also lists in lists |
+| dictionaries | `{"ann": 31, "bob": 25}`; the keys are texts or whole numbers; they stay in order |
 | records | your own, see below |
 
-A variable keeps its kind. When one gets both `1` and `0.5`, it holds fractions from the beginning; a number and a text in the same variable are an error.
+A variable keeps its kind. When one gets both `1` and `0.5`, it holds fractions from the beginning; a number and a text in the same variable are an error. The variable of a `for` loop may be used again for something else.
 
-Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`. After the colon: width and digits as in C (`5`, `05`, `.2f`, `x`), `<8` to the left, `>8` to the right. `{{` is a bracket.
+Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`, `"{x=}"` also prints the name. After the colon: a sign for the side `<` `>` `^` (with another letter than a blank before it, if you like), the width, the digits, and `x` for hexadecimal: `{name:<10}`, `{n:05}`, `{t:8.1f}`, `{title:=^20}`. `{{` is a bracket; `{"a": 1}` inside of a text is left as it is.
 
-`b = a` copies a list; it does not give it a second name. Functions work on the caller's list.
+`b = a` copies a list, a dictionary or a record; it does not give it a second name. Functions work on the caller's list, and `for row in grid:` on the elements themselves.
 
 ## Calculating
-`+ - * / // % **`, `& | ^ ~ << >>`, `== != < <= > >=` (also `1 < x < 10`), `and or not`, `in`, `not in`, `a if c else b`. As in Python, `/` always gives a fraction and `//` rounds down. Dividing by zero, an index outside of a list and a text that is not a number stop the program and name the line.
+`+ - * / // % **`, `& | ^ ~ << >>`, `== != < <= > >=` (also `1 < x < 10`), `and or not`, `in`, `not in`, `a if c else b`. As in Python, `/` always gives a fraction and `//` rounds down.
 
 ## Statements
     if x > 3:                     while x < 10:            for i in range(10):
         ...                           x += 1               for v in [3, 1, 2]:
     elif x == 3:                  repeat 5:                for c in "abc":
-        ...                           ...
-    else:                         forever:                 a, b = b, a
-        ...                           ...                  break   continue   pass   stop
+        ...                           ...                  for i, v in enumerate(l):
+    else:                         forever:                 for a, b in zip(l, m):
+        ...                           ...                  for key, value in d.items():
+
+    a, b = b, a      break   continue   pass   stop        del d["key"]
 
 `print a, b, "text"` separates with blanks; `print a, end=""` stays on the line; brackets are allowed. `wait 0.5 s`, `wait 20 ms`, `wait 1 min`.
 
+## Lists and dictionaries
+    squares = [x * x for x in range(10) if x % 2 == 0]
+    grid = [[0] * 8 for y in range(4)]
+    grid[2][5] = 1
+    last = squares[-1]
+    part = squares[1:3]               # also [::2], [::-1]; the same for texts
+
+    count = {}
+    for w in text.split(): count[w] = count.get(w, 0) + 1
+    for w in sorted(count): print w, count[w]
+    if "ann" in count: del count["ann"]
+
+`l.append(x) l.insert(0, x) l.extend(m) l.pop() l.pop(i) l.remove(x) l.clear() l.sort() l.sort(reverse=true) l.reverse() l.index(x) l.count(x) l.copy()`, `l + m`, `l * 3`, `l += m`, `l == m`
+
+`d[k] d.get(k, 0) d.keys() d.values() d.items() d.remove(k) d.clear() len(d)`
+
+`sum(x * x for x in l)` works for `sum min max any all sorted`.
+
+## Functions
     def area(w, h=1):
         return w * h
 
-Functions can be used before they are written, call themselves, and have defaults. The first use of a name in a function decides whose it is: `t = 0` makes a variable of its own, `count += 1` works with the one of the main program. `global items` at the beginning says it for names that only get a new value.
+    print area(3), area(3, 4), area(h=2, w=5)
 
+    def smallest_and_largest(l):
+        return min(l), max(l)
+
+    lo, hi = smallest_and_largest([4, 9, 2])
+
+Functions can be used before they are written and call themselves. The first use of a name in a function decides whose it is: `t = 0` makes a variable of its own, `count += 1` works with the one of the main program. `global items` at the beginning says it for names that only get a new value.
+
+## Records
     record Ball:
         x = 0.0
         speed = 1.5
-        alive = true
+        name = "ball"
+        trace = []
 
-    balls = []
-    b = Ball()
-    b.x = 3
-    balls.append(b)
+    balls = [Ball(), Ball(3, 0.5), Ball(name="red")]
     for ball in balls:
         ball.x += ball.speed
+        ball.trace.append(ball.x)
+    balls.sort(key=x, reverse=true)
 
-Fields are numbers or true/false.
+A field is a number, true or false, a text, a list or a dictionary. Records can be results of functions and elements of lists and dictionaries.
+
+## Errors
+An index outside of a list, a missing key, a division by zero, a text that is not a number or a file that is not there stop the program and name the line. Inside of `try` they do not:
+
+    try:
+        n = int(input("How many? "))
+    except e:
+        print "that did not work:", e
+
+`raise "too hot"` makes an error of your own. There is one kind of error only, a text. What a function had in memory when it went wrong is given back.
+
+## Several files
+`import tools` uses `tools.lyne` beside the program (or in `/usr/local/lib/lyne`): `tools.area(3)`, `tools.limit`. Also `import tools as t` and `from tools import area, Ball`. What stands outside of functions there runs once.
 
 ## Events
-    every 10 s:                   # also: every n ms:
-    when temperature() > 40:      # once, each time that it becomes true
-    when pin 14 == 0:
+    every 10 s:                   # also ms, min, h
+    when temp() > 40:             # once, each time that it becomes true
+    when pin 14 falls:            # rises, changes: the chip remembers it, none is missed between two looks
+    when input:                   # a line was typed: input() has it
+    when serial:                  # a line came in on the serial port: receive() has it
+    when request "/light":        # a web browser asks for http://pico.local/light
+    when fetched:                 # an answer from start_fetch(url): fetched() has it, "" if there is none
 
-They stand at the left edge and wait their turn: the main program runs to its end, then the events take over until `stop` or Ctrl-C. Conditions are looked at about 100 times a second.
+They stand at the left edge and wait their turn: the main program runs to its end, then the events take over until `stop` or Ctrl-C. Conditions are looked at about 100 times a second. One event runs at a time, so two of them never change a variable at the same moment; one that takes long makes the others wait.
 
 ## The board
 | | |
@@ -100,19 +199,57 @@ They stand at the left edge and wait their turn: the main program runs to its en
 | `button` | the BOOTSEL button |
 | `analog(26)` | volts on pin 26, 27 or 28 |
 | `pwm(15, 1000, 50)`, `servo(15, 90)` | pin, hertz, percent; pin, degrees |
-| `temperature()` | of the chip |
+| `pulse(14, 1, 30000)` | how long the pin stays at 1, in microseconds; 0 after 30000 |
+| `pixels(2, [0xff0000, 0x00ff00])` | a chain of WS2812 lights on a pin, 0xRRGGBB each |
+| `i2c_read(0x76, 0xd0, 1)`, `i2c_write(0x76, [0xf4, 0x27])` | address, register, how many bytes: a list; SDA is pin 4, SCL pin 5 |
+| `serial(9600)`, `send "text"`, `receive()` | the serial port on pins 0 and 1; `serial(9600, 4)` on 4 and 5 |
+| `temp()` | the temperature of the chip |
 | `millis()`, `micros()`, `time("%H:%M")` | clocks |
 
-## Functions
-Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool str chr ord`
+The serial port has no memory of its own beyond 32 characters: at 9600 baud a long event does no harm for 30 ms, at 115200 for 2 ms.
 
-Lists: `len sum min max sorted list(100, 0)`, `l.append(x) l.insert(0, x) l.pop() l.remove(i) l.clear() l.sort() l.reverse() l.index(x)`, `l[0] l[-1]`. `remove` takes a position, not a value.
+## The network
+| | |
+|---|---|
+| `fetch(url)`, `fetch(url, data)` | what a server answers, http or https; with data it is a POST; an error when it fails |
+| `start_fetch(url)`, `when fetched:` | the same without waiting |
+| `json(text, "main.temp")`, `json(text, "list.0.name")` | one value out of JSON, as a text |
+| `reply "text"` | answers a request; what begins with `<` is a page, with `{` or `[` JSON |
+| `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
 
-Texts: `len(t) t[0] t[-1] t[2:5] t * 3`, `t.upper() lower() strip() split(",") split() replace(a, b) find(x) count(x) startswith(x) endswith(x) isnumber()`, `", ".join(list)`
+The pages are at `http://pico.local`, one request at a time, about half a second for each on the simulated board. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages.
 
-Files and the system: `read(file) write(file, text) append(file, text) exists(file) input("Name? ") eof() arg(1) args() run(command) output(command) fetch(url)`
+## More functions
+Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3.
 
-More in `/usr/share/examples`.
+Lists: `len sum min max any all sorted reversed list(100, 0)`
 
+Texts: `len(t) t[0] t[-1] t[2:5] t * 3 str(x)`, `t.upper() lower() strip() lstrip() rstrip() split(",") split() replace(a, b) find(x) count(x) startswith(x) endswith(x) isnumber() isdigit() ljust(n) rjust(n) center(n)`, `", ".join(list)`
+
+Files and the system: `read(file) write(file, text) append(file, text) exists(file) input("Name? ") eof() arg(1) args() run(command) output(command)`
+
+# Behind it
 ## How it works
-`src/picolyne.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `src/gen.c`, which `cc` uses too, writes Thumb-2 code with the busiest variables in registers. What programs have in common (`libc/pl.c` for texts, lists, pins and events) is in flash once, at a fixed place.
+`src/picolyne.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `src/gen.c`, which `cc` uses too, writes Thumb-2 code. It finds out which variables are needed at the same time and shares the registers among the others, keeps address and length of a list in registers while a loop does not change it, and leaves out the check of an index that cannot be wrong. What programs have in common (`src/runtime.c` for texts, lists, pins and events) is in flash once, at a fixed place. When you type at `picolyne`, the same code goes to memory instead of a file and is called.
+
+A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
+
+## Limits
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 150 KB for one of 350; one of 700 lines (25 KB) needs 220 KB and did not fit on the simulated board. A loop over a list of records or lists may add elements to that list, but should not take any away.
+
+## Contributing
+Everything is in this folder and has no other dependencies than a C compiler for ARM.
+
+- **A program** that shows something useful in few lines: put it in `examples/`.
+- **A module** that others could use: a `.lyne` file with a comment at the top that says how. A driver for a sensor is a few lines with `i2c_read`.
+- **An error message** that did not help: add the program to `test/errors.txt` and write the message that you would have liked.
+- **A function for the runtime**: write it in `src/runtime.c`, add its name at the end of `libc/libc.def` in PicoLinux (never change the order), and a line in the table `builtin` of `src/picolyne.c`: name, function, kinds of the result and the arguments.
+- **Speed**: `test/bench.lyne` and `test/speed.lyne`; `src/gen.c` begins with an overview.
+
+Tests, on a computer with `qemu-arm` (see `test/pc.sh` in PicoLinux for the folder ROOT and the script RUN):
+
+    test/all.sh ROOT RUN              # the programs with known output, the error messages, what is typed
+    test/fuzz.py ROOT RUN 1 1000      # random programs, compared with python3
+    test/board.lyne                   # pins, I2C, serial port and lights, on a board or the simulated one
+
+`editor/` has the colours for VS Code: copy the folder to `~/.vscode/extensions/picolyne`.

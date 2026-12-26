@@ -1,0 +1,14 @@
+#!/bin/picolyne
+# A rainbow that walks along a chain of WS2812 lights on pin 2.
+count = 16
+
+def wheel(h):    # 0 to 767: red, green, blue and what is between them
+    h = h % 768
+    if h < 256: return (255 - h) << 16 | h << 8
+    if h < 512: return (511 - h) << 8 | h - 256
+    return 767 - h | (h - 512) << 16
+
+at = 0
+every 20 ms:
+    at += 6
+    pixels(2, [wheel(at + i * 48) >> 2 & 0x3f3f3f for i in range(count)])

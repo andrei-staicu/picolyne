@@ -1,0 +1,108 @@
+# The same text runs in PicoLyne, in Python and in MicroPython (see speed.sh): ten small jobs and their time in microseconds.
+def mandel():
+    n = 0
+    for y in range(24):
+        for x in range(48):
+            cr = x / 16 - 2
+            ci = y / 12 - 1
+            a = 0.0
+            b = 0.0
+            k = 0
+            while k < 50:
+                t = a * a - b * b + cr
+                b = 2 * a * b + ci
+                a = t
+                if a * a + b * b > 4: break
+                k += 1
+            n += k
+    return n
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+def sieve():
+    s = [1] * 8192
+    n = 0
+    for i in range(2, 8192):
+        if s[i]:
+            n += 1
+            k = i + i
+            while k < 8192:
+                s[k] = 0
+                k += i
+    return n
+def bubble():
+    l = [(i * 7919) % 1009 for i in range(150)]
+    for i in range(len(l)):
+        for j in range(len(l) - 1):
+            if l[j] > l[j + 1]:
+                t = l[j]
+                l[j] = l[j + 1]
+                l[j + 1] = t
+    return l[0] + l[75] + l[149]
+def average():
+    l = []
+    for i in range(2000): l.append(i * 0.25)
+    t = 0.0
+    for v in l: t += v * 0.5
+    return int(t)
+def words():
+    text = "the cat sat on the mat and the dog sat on the log " * 20
+    count = {}
+    for w in text.split(" "):
+        if w in count: count[w] += 1
+        else: count[w] = 1
+    return count["the"] + len(count)
+def table():
+    d = {}
+    for i in range(1000): d[i * 3] = i
+    t = 0
+    for i in range(3000):
+        if i in d: t += d[i]
+    return t
+def building():
+    s = ""
+    for i in range(500): s += str(i) + ","
+    return len(s)
+def matrix():
+    a = [[i + j for j in range(12)] for i in range(12)]
+    t = 0
+    for i in range(12):
+        for j in range(12):
+            c = 0
+            for k in range(12): c += a[i][k] * a[k][j]
+            t += c
+    return t
+def sorting():
+    l = [(i * 7919) % 10007 for i in range(1000)]
+    l.sort()
+    return l[500]
+def show(name, us, result): print(name, us, result)
+start = micros()
+r = mandel()
+show("mandelbrot", micros() - start, r)
+start = micros()
+r = fib(18)
+show("fib", micros() - start, r)
+start = micros()
+r = sieve()
+show("sieve", micros() - start, r)
+start = micros()
+r = bubble()
+show("bubble", micros() - start, r)
+start = micros()
+r = average()
+show("average", micros() - start, r)
+start = micros()
+r = words()
+show("words", micros() - start, r)
+start = micros()
+r = table()
+show("table", micros() - start, r)
+start = micros()
+r = building()
+show("building", micros() - start, r)
+start = micros()
+r = matrix()
+show("matrix", micros() - start, r)
+start = micros()
+r = sorting()
+show("sorting", micros() - start, r)

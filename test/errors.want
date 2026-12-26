@@ -1,0 +1,150 @@
+e00.lyne:2: error: a ':' is missing at the end of 'if ..'
+    if x > 3
+            ^
+e01.lyne:2: error: there is no 'cuont'. Is it 'count'?
+    print cuont
+          ^
+e02.lyne:2: error: there is no function 'aera'. Is it 'area'?
+    print aera(2, 3)
+          ^
+e03.lyne:1: error: a text and a whole number cannot be added: use "..{x}.." or str(x)
+    x = "a" + 5
+            ^
+e04.lyne:2: error: 'x' is a whole number and cannot also be a text
+    x = "text"
+    ^
+e05.lyne:1: error: on, off, toggle or = is missing here
+    led onn
+        ^
+e06.lyne:1: error: for needs range(..), a list, a dictionary or a text, not a whole number: range(..) counts
+    for i in 10: print i
+               ^
+e07.lyne:2: error: numbers have no 'append'
+    x.append(3)
+      ^
+e08.lyne:2: error: lists have no 'apend'. Is it 'append'?
+    l.apend(3)
+      ^
+e09.lyne:1: error: there is no 'x'
+    if x = 3: print x
+       ^
+e10.lyne:2: error: the lines that belong to 'while' have to stand further to the right
+    print "x"
+    ^
+e11.lyne:1: error: there is no module 'time' and none is needed: wait, pin, random, sin, json, fetch .. are part of the language
+    import time
+           ^
+e12.lyne:1: error: there is no module 'machine' and none is needed: wait, pin, random, sin, json, fetch .. are part of the language
+    from machine import Pin
+         ^
+e13.lyne:1: error: there is no 'class': use 'record' for the fields and functions beside it
+    class Dog:
+    ^
+e14.lyne:2: error: write 'and'
+    if x == 3 && x < 5: print x
+              ^
+e15.lyne:2: error: write: += 1
+    i++
+     ^
+e16.lyne:2: error: 'f' also needs a value for 'b'
+    print f(1)
+          ^
+e17.lyne:2: error: 'f' takes fewer arguments
+    print f(1, 2, 3)
+          ^
+e18.lyne:2: error: 'f' has no parameter 'hieght'. Is it 'height'?
+    print f(1, hieght=3)
+               ^
+e19.lyne:1: error: there is no 'x'
+    print "x is {x"
+                 ^
+e20.lyne:1: error: this text has no closing quote
+    print "no end
+          ^
+e21.lyne:1: error: there is no function 'sleep': write 'wait 1 s' or 'wait 20 ms'
+    sleep(1)
+    ^
+e22.lyne:1: error: there is no 'None': a variable always has a value here; use "", 0 or an empty list
+    x = None
+        ^
+e23.lyne:1: error: a list element is a whole number and cannot also be a text
+    x = [1, "a"]
+               ^
+e24.lyne:1: error: a whole number and a text cannot be compared: int(..) or float(..) make a number of a text
+    if 1 < "a": print 1
+         ^
+e25.lyne:1: error: this line stands too far to the right
+    print 1
+    ^
+e26.lyne:2: error: this line stands too far to the right
+    y = 2
+    ^
+e27.lyne:4: error: this record has no field 'y'
+    print b.y
+            ^
+e28.lyne:2: error: the keys of this dictionary are texts
+    print d[1]
+           ^
+e29.lyne:1: error: len needs a text, a list or a dictionary, not a whole number (called in line 2)
+    def f(l): return len(l)
+                         ^
+e30.lyne:1: error: this bracket is never closed
+    x = int("5"
+           ^
+e31.lyne:1: error: 'else' has no 'if' above it at the same place
+    else:
+    ^
+e32.lyne:3: error: write 'elif'
+    else if x: print 2
+         ^
+e33.lyne:1: error: something is missing at the end of this line
+    wait
+        ^
+e34.lyne:1: error: on, off, toggle or = is missing here
+    pin 15 om
+           ^
+e35.lyne:1: error: 'len' needs ( )
+    print len 5
+          ^
+e36.lyne:2: error: numbers have no 'upper'
+    print x.upper()
+            ^
+e37.lyne:1: error: there are more names than values
+    a, b = 1
+            ^
+e38.lyne:1: error: return is only possible in a function
+    return 5
+           ^
+e39.lyne:3: error: this function gives several values: a, b = ..
+    x = f()
+        ^
+e40.lyne:1: error: a ':' is missing at the end of 'every ..'
+    every 5 s
+             ^
+e41.lyne:2: error: a whole number is needed here: int(..) makes one
+    print l[1.5]
+           ^
+e42.lyne:1: error: there is no 'x'
+    x == 5
+    ^
+e43.lyne:1: error: there is no 'priint'. Is it 'print'?
+    priint "hello"
+    ^
+e44.lyne:1: error: this bracket is never closed
+    print("a" "b"
+         ^
+e45.lyne:1: error: a ':' is missing at the end of 'for ..'
+    for x in [1,2]
+                  ^
+e46.lyne:1: error: one statement for each line, without ';'
+    x = 5;
+         ^
+e47.lyne:1: error: types are found by the compiler: just the name
+    def f(x: int): return x
+           ^
+e48.lyne:3: error: 'except:' is missing after the block of 'try'
+    print 2
+    ^
+e49.lyne:1: error: a number is needed here, not a text: int(..) or float(..) make one
+    x = 3 / "2"
+          ^
