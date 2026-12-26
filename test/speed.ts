@@ -6,6 +6,8 @@ import { ConsoleLogger, LogLevel } from '@EMU@/utils/logging';
 import fs from 'fs';
 const mcu: any = new RP2350({ coreArch: 'arm' } as any); mcu.logger = new ConsoleLogger(LogLevel.Error);
 mcu.loadFirmware(process.argv[2], { initChip: false }); mcu.reset();
+// MicroPython waits until the select line of the flash is high again; the simulated board never shows that it is.
+const read = mcu.readUint32.bind(mcu); mcu.readUint32 = (a: number) => (a >>> 0) === 0x40030018 ? read(a) | 1 << 9 : read(a);
 const cdc = new USBCDC(mcu.usbCtrl), dec = new TextDecoder(), q: number[] = []; let out = '', step = 0; const t0 = Date.now();
 cdc.onDeviceConnected = () => { q.push(13); };
 cdc.onSerialData = (v: Uint8Array, n: number) => { out += dec.decode(v.subarray(0, n)); };
