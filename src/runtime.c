@@ -118,7 +118,7 @@ static u32 shown(char *o, void *v) { struct list *l = v; u32 i, n = 1; int d = W
 char *pl_ltext(struct list *l) { char *p = room_(shown(NULL, l)); shown(p, l); return p; }
 struct list *pl_split(const char *s, const char *sep) { struct list *l = pl_list(4 << 8 | L_TEXT, 1); u32 m = pl_len(sep); s = T0(s); for (;;) { const char *e; char *c; if (!m) { while (isspace((u8)*s)) s++; if (!*s) break; for (e = s; *e && !isspace((u8)*e); e++) ; } else if (!(e = strstr(s, sep))) e = s + strlen(s); c = unchain(bring(s, e - s)); *(char **)pl_more(l) = c; if (!*e) break; s = e + m; } return l; }
 char *pl_join(const char *sep, struct list *l) { u32 i, n = 0, m = pl_len(sep); char *p, *o; for (i = 0; i < l->n; i++) n += pl_len(((char **)l->p)[i]) + (i ? m : 0); o = p = room_(n); for (i = 0; i < l->n; i++) { if (i) memcpy(o, sep, m), o += m; strcpy(o, T0(((char **)l->p)[i])); o += strlen(o); } return p; }
-struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what, 0); if (n > 0) { room(l, n); while (l->n < (u32)n) ((int *)l->p)[l->n++] = v; } return l; }
+struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what, 0); if (n > 0) { int *p; room(l, n); p = (int *)l->p; l->n = n; for (; n >= 4; n -= 4, p += 4) p[0] = p[1] = p[2] = p[3] = v; while (n--) *p++ = v; } return l; }
 /* dictionaries */
 static u32 hash(struct list *d, int k) { u32 h; const char *s; if (!(d->own & 1)) return (u32)k * 2654435769u >> 7; for (h = 5381, s = T0((char *)k); *s; s++) h = h * 33 ^ (u8)*s; return h ^ h >> 15; }
 #define KEY(d, i) (*(int *)((d)->p + (i) * ESIZE(d)))
