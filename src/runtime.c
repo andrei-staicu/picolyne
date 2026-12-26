@@ -14,30 +14,30 @@ struct dict { struct list l; u16 *ix; u32 nix; };	/* elements are key and value,
 void pl_stop(const char *m, int line)
 { if (S->catch) { if (!S->failed) { S->failed = 1; S->why = strdup(m); S->line_ = line; } return; } fflush(NULL); if (line) snprintf32(S->small, 64, "line %d: ", line), fputs_err(S->small); fputs_err(m); fputs_err("\n"); exit(1); }
 static void stop_(int line, const char *f, ...) { char b[96]; va_list a; va_start(a, f); tomem(b, 96, f, a, 2); va_end(a); pl_stop(b, line); }
-static void *need(u32 n) { void *p = malloc(n); if (!p) S->catch = 0, pl_stop("out of memory", 0); return p; }
-void *pl_mark(void) { return S->temps; }
-static void drop(void *v) { struct list *l = v; u32 i, k, o; if (!v) return; if (WHAT(l)) { if (l->own) for (i = 0; i < l->n; i++) for (k = 0, o = l->own; o; k++, o >>= 1) if (o & 1) drop(((void **)(l->p + i * ESIZE(l)))[k]); free(l->p); if (WHAT(l) & L_DICT) free(((struct dict *)l)->ix); } free(HEAD(v)); }
-void pl_release(void *m) { struct temp *t; while ((t = S->temps) != m && t) { S->temps = t->next; drop(t + 1); } }
+FAST static void *need(u32 n) { void *p = malloc(n); if (!p) S->catch = 0, pl_stop("out of memory", 0); return p; }
+FAST void *pl_mark(void) { return S->temps; }
+FAST static void drop(void *v) { struct list *l = v; u32 i, k, o; if (!v) return; if (WHAT(l)) { if (l->own) for (i = 0; i < l->n; i++) for (k = 0, o = l->own; o; k++, o >>= 1) if (o & 1) drop(((void **)(l->p + i * ESIZE(l)))[k]); free(l->p); if (WHAT(l) & L_DICT) free(((struct dict *)l)->ix); } free(HEAD(v)); }
+FAST void pl_release(void *m) { struct temp *t; while ((t = S->temps) != m && t) { S->temps = t->next; drop(t + 1); } }
 static void *chain(void *v) { HEAD(v)->next = S->temps; S->temps = HEAD(v); return v; } static void *unchain(void *v) { S->temps = HEAD(v)->next; return v; }	/* v is the last one */
 static char *room_(u32 n) { struct temp *t = need(n + 9); t->what = 0; ((char *)(t + 1))[n] = 0; return chain(t + 1); }	/* a text on the chain */
-static char *bring(const char *s, u32 n) { char *p = room_(n); memcpy(p, s, n); return p; }
-static struct temp **onchain(const void *v) { struct temp **p; int k = 0; if (v) for (p = &S->temps; *p && k < 8; p = &(*p)->next, k++) if (*p == HEAD(v)) return p; return NULL; }
+FAST static char *bring(const char *s, u32 n) { char *p = room_(n); memcpy(p, s, n); return p; }
+FAST static struct temp **onchain(const void *v) { struct temp **p; int k = 0; if (v) for (p = &S->temps; *p && k < 8; p = &(*p)->next, k++) if (*p == HEAD(v)) return p; return NULL; }
 char *pl_keep(const char *s) { return onchain(s) ? (char *)s : bring(s ? s : "", s ? strlen(s) : 0); }
 char *pl_new(const char *s) { return bring(s ? s : "", s ? strlen(s) : 0); }
 char *pl_own(char *old, const char *s)	/* the new content of a variable; what is on the chain is taken as it is */
 { char *p; struct temp **t; if (!s) { drop(old); return NULL; } if ((t = onchain(s))) *t = (*t)->next, p = (char *)s; else p = unchain(bring(s, strlen(s))); drop(old); return p; }
-char *pl_tack(char *old, const char *s)	/* old += s, mostly without moving it */
-{ u32 n = old ? strlen(old) : 0, m, r; struct temp *t = old ? HEAD(old) : NULL; if (!s) s = ""; m = strlen(s); if (!m && old) return old; r = t ? (((u32 *)t)[-2] & ~3u) - 8 : 0; if (n + m + 9 > r) { if (!(t = realloc(t, n + m + 9 + n / 4))) S->catch = 0, pl_stop("out of memory", 0); t->what = 0; old = (char *)(t + 1); } memcpy(old + n, s, m); old[n + m] = 0; return old; }
+FAST char *pl_tack(char *old, const char *s)	/* old += s, mostly without moving it; where the chain would go on is its length, with the highest bit set */
+{ struct temp *t = old ? HEAD(old) : NULL; u32 n = !t ? 0 : (u32)t->next >> 31 ? (u32)t->next << 1 >> 1 : strlen(old), m, r; if (!s) s = ""; m = strlen(s); if (!m && old) return old; r = t ? (((u32 *)t)[-2] & ~3u) - 8 : 0; if (n + m + 9 > r) { if (!(t = realloc(t, n + m + 9 + n / 4))) S->catch = 0, pl_stop("out of memory", 0); t->what = 0; old = (char *)(t + 1); } memcpy(old + n, s, m + 1); t->next = (struct temp *)(n + m | 1u << 31); return old; }
 static const char *T0(const char *s) { return s ? s : ""; }
 int pl_len(const char *s) { return strlen(T0(s)); }
-char *pl_fmt(const char *f, ...) { va_list a, b; int n; char *p; va_start(a, f); va_copy(b, a); n = tomem(S->small, 0, f, a, 2); p = room_(n); tomem(p, n + 1, f, b, 2); return p; }
+char *pl_fmt(const char *f, ...) { va_list a, b; u32 n; char *p, t[100]; va_start(a, f); va_copy(b, a); n = tomem(t, 100, f, a, 2); if (n < 100) return bring(t, n); p = room_(n); tomem(p, n + 1, f, b, 2); return p; }
 int pl_print(const char *f, ...) { va_list a; int r; va_start(a, f); r = tofile(&S->f[1], f, a, 2); va_end(a); return r; }
 char *pl_cat(const char *a, const char *b) { u32 n = pl_len(a), m = pl_len(b); char *p = room_(n + m); memcpy(p, T0(a), n); memcpy(p + n, T0(b), m); return p; }
 char *pl_times(const char *a, int k) { u32 n = pl_len(a); char *p; int i; if (k < 0) k = 0; p = room_(n * k); for (i = 0; i < k; i++) memcpy(p + i * n, a, n); return p; }
 char *pl_sub(const char *s, int a, int b) { int n = pl_len(s); if (a < 0) a += n; if (b < 0) b += n; if (a < 0) a = 0; if (b > n) b = n; return b > a ? bring(s + a, b - a) : room_(0); }
 char *pl_char(const char *s, int i, int line) { int n = pl_len(s); if (i < 0) i += n; if (i < 0 || i >= n) { stop_(line, "no character %d in a text of %d", i, n); return room_(0); } return bring(s + i, 1); }
 char *pl_chr(int c) { char *p = room_(1); p[0] = c; return p; } int pl_ord(const char *s) { return s ? (u8)*s : 0; }
-int pl_cmp(const char *a, const char *b) { return strcmp(T0(a), T0(b)); }
+FAST int pl_cmp(const char *a, const char *b) { return strcmp(T0(a), T0(b)); }
 char *pl_upper(const char *s) { char *p = bring(T0(s), pl_len(s)), *q; for (q = p; *q; q++) *q = toupper((u8)*q); return p; } char *pl_lower(const char *s) { char *p = bring(T0(s), pl_len(s)), *q; for (q = p; *q; q++) *q = tolower((u8)*q); return p; }
 char *pl_strip(const char *s) { u32 n; s = T0(s); while (isspace((u8)*s)) s++; for (n = strlen(s); n && isspace((u8)s[n - 1]); n--) ; return bring(s, n); }
 int pl_find(const char *s, const char *t) { const char *p = strstr(T0(s), T0(t)); return p ? p - s : -1; } int pl_has(const char *s, const char *t) { return pl_find(s, t) >= 0; }
@@ -60,7 +60,7 @@ char *pl_step(const char *s, int a, int b, int st) { int n, i; char *p; if (!st)
 static struct list *list_(int what, u32 own) { u32 z = what & L_DICT ? sizeof(struct dict) : sizeof(struct list); struct temp *t = need(z + 8); memset(t, 0, z + 8); t->what = what; ((struct list *)(t + 1))->own = own; return (struct list *)(t + 1); }
 struct list *pl_list(int what, u32 own) { return chain(list_(what, own)); }
 static void room(struct list *l, u32 n) { char *p; if (n <= l->room) return; if (n < l->room + l->room / 2) n = l->room + l->room / 2; if (!(p = realloc(l->p, n * ESIZE(l)))) S->catch = 0, pl_stop("out of memory", 0); l->p = p; l->room = n; }
-void *pl_more(struct list *l) { u32 s = ESIZE(l); if (l->n == l->room) room(l, l->room ? l->room * 2 : 4); return l->p + l->n++ * s; }
+FAST void *pl_more(struct list *l) { u32 s = ESIZE(l); if (l->n == l->room) room(l, l->room ? l->room * 2 : 4); return l->p + l->n++ * s; }
 static void *dup_(void *v); static void owned(void *p, u32 own) { void **w = p; for (; own; own >>= 1, w++) if (own & 1) *w = dup_(*w); }	/* the words of a new copy */
 static void unowned(void *p, u32 own) { void **w = p; for (; own; own >>= 1, w++) if (own & 1) drop(*w); }
 static struct list *copy(struct list *l, u32 from, u32 n) { struct list *c = list_(WHAT(l), l->own); u32 i, s = ESIZE(l); if (n) { c->p = need(n * s); c->room = c->n = n; memcpy(c->p, l->p + from * s, n * s); if (l->own) for (i = 0; i < n; i++) owned(c->p + i * s, l->own); } return c; }
@@ -69,7 +69,7 @@ struct list *pl_lcopy(struct list *l) { return chain(copy(l, 0, l->n)); }
 struct list *pl_lkeep(struct list *l) { return onchain(l) ? l : pl_lcopy(l); }
 struct list *pl_lown(struct list *old, struct list *l) { struct temp **t; if (l) { if ((t = onchain(l))) *t = (*t)->next; else l = copy(l, 0, l->n); } drop(old); return l; }
 void *pl_take(void **v) { void *r = *v; *v = NULL; return r ? chain(r) : room_(0); }	/* a further result of a function */
-struct list *pl_add(struct list *l, int v) { *(int *)pl_more(l) = v; return l; }
+FAST struct list *pl_add(struct list *l, int v) { *(int *)pl_more(l) = v; return l; }
 struct list *pl_addt(struct list *l, const char *s) { char *t = pl_own(NULL, T0(s)); *(char **)pl_more(l) = t; return l; }
 struct list *pl_addl(struct list *l, struct list *v) { v = pl_lown(NULL, v); *(struct list **)pl_more(l) = v; return l; }
 struct list *pl_addr(struct list *l, const void *r) { u32 at = (const char *)r - l->p, s = ESIZE(l); int in = l->p && (const char *)r >= l->p && at < l->n * s; void *d = pl_more(l); memcpy(d, in ? l->p + at : r, s); owned(d, l->own); return l; }
@@ -88,7 +88,8 @@ void pl_insert(struct list *l, int i, int v) { if (l->own) v = KIND(l) == L_LIST
 void pl_clear(struct list *l) { u32 i; if (l->own) for (i = 0; i < l->n; i++) unowned(l->p + i * ESIZE(l), l->own); l->n = 0; if (WHAT(l) & L_DICT) free(((struct dict *)l)->ix), ((struct dict *)l)->ix = NULL; }
 struct list *pl_lsub(struct list *l, int a, int b, int st) { u32 s = ESIZE(l); struct list *c; int n, i; if (!st) st = 1; n = part(l->n, &a, &b, st); if (st == 1) return chain(copy(l, n ? a : 0, n)); c = pl_list(WHAT(l), l->own); if (n) room(c, n); for (i = 0; i < n; i++, a += st) memcpy(c->p + i * s, l->p + a * s, s), owned(c->p + i * s, l->own); c->n = n; return c; }
 struct list *pl_extend(struct list *l, struct list *m) { u32 s = ESIZE(l), i, n = m->n; if (n) { room(l, l->n + n); for (i = 0; i < n; i++) { char *d = l->p + l->n * s; memcpy(d, m->p + i * s, s); owned(d, l->own); l->n++; } } return l; }
-struct list *pl_ltimes(struct list *l, int k) { struct list *c = pl_list(WHAT(l), l->own); if (k > 0) room(c, l->n * k); while (k-- > 0) pl_extend(c, l); return c; }
+struct list *pl_fill(int what, int v, int n);
+struct list *pl_ltimes(struct list *l, int k) { struct list *c = pl_list(WHAT(l), l->own); if (k <= 0 || !l->n) return c; if (!l->own && l->n == 1 && ESIZE(l) == 4) return S->temps = HEAD(c)->next, drop(c), pl_fill(WHAT(l), *(int *)l->p, k); room(c, l->n * k); while (k-- > 0) pl_extend(c, l); return c; }
 static int byint(const void *a, const void *b) { int x = *(int *)a, y = *(int *)b; return x < y ? -1 : x > y; } static int byfloat(const void *a, const void *b) { float x = *(float *)a, y = *(float *)b; return x < y ? -1 : x > y; } static int bytext(const void *a, const void *b) { return pl_cmp(*(char **)a, *(char **)b); }
 int pl_lcmp(struct list *a, struct list *b);
 static int cell(const void *a, const void *b, int k) { return k == L_FLOAT ? byfloat(a, b) : k == L_TEXT ? bytext(a, b) : k == L_LIST ? pl_lcmp(*(void **)a, *(void **)b) : byint(a, b); }
@@ -102,13 +103,20 @@ void pl_sortby(struct list *l, int at, int k, int down)	/* at: which word of a r
 	for (w = 8; w < n; w *= 2) { for (i = 0; i < n; i += 2 * w) { u32 m = i + w < n ? i + w : n, e = i + 2 * w < n ? i + 2 * w : n, x = i, y = m, o = i; while (x < m || y < e) if (y >= e || (x < m && cell(a + x * s + at, a + y * s + at, k) * down <= 0)) memcpy(b + o++ * s, a + x++ * s, s); else memcpy(b + o++ * s, a + y++ * s, s); } { char *q = a; a = b; b = q; } }
 	free(b); l->p = a; l->room = n;
 }
-void pl_sort(struct list *l) { pl_sortby(l, 0, KIND(l), 0); }
+FAST static void sort4(int *a, u32 n, int k)	/* numbers: fractions are ordered like whole numbers once the ones below 0 are turned around */
+{
+	u32 i, j, w; int *b, *o = a, *to; if (k == L_FLOAT) for (i = 0; i < n; i++) a[i] ^= a[i] >> 31 & 0x7fffffff;
+	for (i = 0; i < n; i += 8) for (j = i + 1; j < i + 8 && j < n; j++) { int v = a[j]; u32 m = j; while (m > i && a[m - 1] > v) a[m] = a[m - 1], m--; a[m] = v; }
+	if (n > 8) { b = need(n * 4); for (w = 8; w < n; w *= 2) { for (i = 0, to = b; i < n; i += 2 * w) { int *x = a + i, *xe = a + (i + w < n ? i + w : n), *y = xe, *ye = a + (i + 2 * w < n ? i + 2 * w : n); while (x < xe && y < ye) *to++ = *x <= *y ? *x++ : *y++; while (x < xe) *to++ = *x++; while (y < ye) *to++ = *y++; } to = a; a = b; b = to; } if (a != o) memcpy(o, a, n * 4), b = a; free(b); }
+	if (k == L_FLOAT) for (i = 0; i < n; i++) o[i] ^= o[i] >> 31 & 0x7fffffff;
+}
+void pl_sort(struct list *l) { int k = KIND(l); if (k == L_TEXT || k == L_LIST) pl_sortby(l, 0, k, 0); else sort4((int *)l->p, l->n, k); }
 void pl_reverse(struct list *l) { u32 s = ESIZE(l) / 4, i, j, k; for (i = 0, j = l->n - 1; i + 1 < l->n && i < j; i++, j--) for (k = 0; k < s; k++) { int *p = (int *)l->p + i * s + k, *q = (int *)l->p + j * s + k, t = *p; *p = *q; *q = t; } }
 int pl_index(struct list *l, int v) { u32 i; int k = KIND(l); if (k == L_INT || k == L_BOOL) { int *p = (int *)l->p; for (i = 0; i < l->n; i++) if (p[i] == v) return i; } else for (i = 0; i < l->n; i++) if (!cell(l->p + i * 4, &v, k)) return i; return -1; } int pl_in(struct list *l, int v) { return pl_index(l, v) >= 0; }
 int pl_lcount(struct list *l, int v) { u32 i; int n = 0; for (i = 0; i < l->n; i++) n += !cell(l->p + i * 4, &v, KIND(l)); return n; }
 int pl_anyof(struct list *l) { u32 i; for (i = 0; i < l->n; i++) if (((int *)l->p)[i] << (KIND(l) == L_FLOAT)) return 1; return 0; }
 void pl_remove(struct list *l, int v, int line) { int i = pl_index(l, v); if (i < 0) pl_stop("this value is not in the list", line); else pl_del(l, i, line); }
-int pl_sum(struct list *l) { u32 i; int s = 0; for (i = 0; i < l->n; i++) s += ((int *)l->p)[i]; return s; } float pl_fsum(struct list *l) { u32 i; float s = 0; for (i = 0; i < l->n; i++) s += ((float *)l->p)[i]; return s; }
+FAST int pl_sum(struct list *l) { int *p = (int *)l->p, *e = p + l->n, s = 0; while (p < e) s += *p++; return s; } FAST float pl_fsum(struct list *l) { float *p = (float *)l->p, *e = p + l->n, s = 0; while (p < e) s += *p++; return s; }
 int pl_best(struct list *l, int max, int line) { u32 i; int *b = pl_at(l, 0, line); if (S->failed) return KIND(l) == L_TEXT ? (int)"" : 0; for (i = 1; i < l->n; i++) { int *p = (int *)l->p + i, c = cell(p, b, KIND(l)); if (max ? c > 0 : c < 0) b = p; } return *b; }
 /* as it is printed: o is NULL to count only */
 static u32 shown(char *o, void *v); static u32 value_(char *o, int *w, int k) { char *b = o ? o : S->small; if (k == L_LIST) return shown(o, *(void **)w); return snprintf32(b, 32, k == L_FLOAT ? "%g" : k == L_BOOL ? *w ? "true" : "false" : k == L_RECORD ? "{..}" : "%d", *w); }
@@ -120,15 +128,21 @@ struct list *pl_split(const char *s, const char *sep) { struct list *l = pl_list
 char *pl_join(const char *sep, struct list *l) { u32 i, n = 0, m = pl_len(sep); char *p, *o; for (i = 0; i < l->n; i++) n += pl_len(((char **)l->p)[i]) + (i ? m : 0); o = p = room_(n); for (i = 0; i < l->n; i++) { if (i) memcpy(o, sep, m), o += m; strcpy(o, T0(((char **)l->p)[i])); o += strlen(o); } return p; }
 struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what, 0); if (n > 0) { int *p; room(l, n); p = (int *)l->p; l->n = n; for (; n >= 4; n -= 4, p += 4) p[0] = p[1] = p[2] = p[3] = v; while (n--) *p++ = v; } return l; }
 /* dictionaries */
-static u32 hash(struct list *d, int k) { u32 h; const char *s; if (!(d->own & 1)) return (u32)k * 2654435769u >> 7; for (h = 5381, s = T0((char *)k); *s; s++) h = h * 33 ^ (u8)*s; return h ^ h >> 15; }
+#define HASH(k) ((u32)(k) * 2654435769u >> 7)
+FAST static u32 hash(struct list *d, int k) { u32 h; const char *s; if (!(d->own & 1)) return HASH(k); for (h = 5381, s = T0((char *)k); *s; s++) h = h * 33 ^ (u8)*s; return h ^ h >> 15; }
 #define KEY(d, i) (*(int *)((d)->p + (i) * ESIZE(d)))
 static void index_all(struct dict *d) { u32 i, h; if (d->l.n < 9) { free(d->ix); d->ix = NULL; return; } if (!d->ix || d->nix < d->l.n * 3 / 2 || d->nix > d->l.n * 8) { d->nix = 32; while (d->nix < d->l.n * 2) d->nix *= 2; free(d->ix); d->ix = need(d->nix * 2); } memset(d->ix, 0, d->nix * 2); for (i = 0; i < d->l.n; i++) { for (h = hash(&d->l, KEY(&d->l, i)); d->ix[h & (d->nix - 1)]; h++) ; d->ix[h & (d->nix - 1)] = i + 1; } }
-static int search(struct list *l, int k) { struct dict *d = (struct dict *)l; u32 i, h; int t = l->own & 1; if (l->n > 8 && !d->ix) index_all(d); if (d->ix) { for (h = hash(l, k); (i = d->ix[h & (d->nix - 1)]); h++) if (t ? !pl_cmp((char *)KEY(l, i - 1), (char *)k) : KEY(l, i - 1) == k) return i - 1; return -1; } for (i = 0; i < l->n; i++) if (t ? !pl_cmp((char *)KEY(l, i), (char *)k) : KEY(l, i) == k) return i; return -1; }
+FAST static int search(struct list *l, int k)
+{
+	struct dict *d = (struct dict *)l; u32 i, h, z = ESIZE(l), m; char *p = l->p; if (l->n > 8 && !d->ix) index_all(d);
+	if (!(l->own & 1)) { if (!d->ix) { for (i = 0; i < l->n; i++, p += z) if (*(int *)p == k) return i; return -1; } for (m = d->nix - 1, h = HASH(k); (i = d->ix[h & m]); h++) if (*(int *)(p + (i - 1) * z) == k) return i - 1; return -1; }
+	if (d->ix) { for (m = d->nix - 1, h = hash(l, k); (i = d->ix[h & m]); h++) if (!pl_cmp(*(char **)(p + (i - 1) * z), (char *)k)) return i - 1; return -1; } for (i = 0; i < l->n; i++, p += z) if (!pl_cmp(*(char **)p, (char *)k)) return i; return -1;
+}
 int pl_haskey(struct list *d, int k) { return search(d, k) >= 0; }
 static void nokey(struct list *d, int k, int line) { if (d->own & 1) stop_(line, "no key \"%.40s\" in the dictionary", k); else stop_(line, "no key %d in the dictionary", k); }
-void *pl_get(struct list *d, int k, int line) { int i = search(d, k); if (i >= 0) return d->p + i * ESIZE(d) + 4; nokey(d, k, line); return memset(room_(ESIZE(d)), 0, ESIZE(d)); }
+FAST void *pl_get(struct list *d, int k, int line) { int i = search(d, k); if (i >= 0) return d->p + i * ESIZE(d) + 4; nokey(d, k, line); return memset(room_(ESIZE(d)), 0, ESIZE(d)); }
 void *pl_getor(struct list *d, int k, void *other) { int i = search(d, k); return i < 0 ? other : d->p + i * ESIZE(d) + 4; }
-void *pl_put(struct list *d, int k) { struct dict *x = (struct dict *)d; int i = search(d, k), *p; if (i >= 0) return d->p + i * ESIZE(d) + 4; if (d->own & 1) k = (int)pl_own(NULL, T0((char *)k)); if (d->n > 65000) S->catch = 0, pl_stop("out of memory", 0); p = pl_more(d); memset(p, 0, ESIZE(d)); *p = k; if (x->ix) { if (d->n * 3 / 2 > x->nix) index_all(x); else { u32 h; for (h = hash(d, k); x->ix[h & (x->nix - 1)]; h++) ; x->ix[h & (x->nix - 1)] = d->n; } } return p + 1; }
+FAST void *pl_put(struct list *d, int k) { struct dict *x = (struct dict *)d; int i = search(d, k), *p; if (i >= 0) return d->p + i * ESIZE(d) + 4; if (d->own & 1) k = (int)pl_own(NULL, T0((char *)k)); if (d->n > 65000) S->catch = 0, pl_stop("out of memory", 0); p = pl_more(d); memset(p, 0, ESIZE(d)); *p = k; if (x->ix) { if (d->n * 3 / 2 > x->nix) index_all(x); else { u32 h; for (h = hash(d, k); x->ix[h & (x->nix - 1)]; h++) ; x->ix[h & (x->nix - 1)] = d->n; } } return p + 1; }
 void pl_unkey(struct list *d, int k, int line) { int i = search(d, k); if (i < 0) { nokey(d, k, line); return; } unowned(d->p + i * ESIZE(d), d->own); out_(d, i); if (((struct dict *)d)->ix) index_all((struct dict *)d); }
 struct list *pl_column(struct list *d, int v)	/* the keys, or the values */
 { int text = d->own >> !!v & 1, k = v ? KIND(d) : text ? L_TEXT : L_INT; struct list *l = pl_list(4 << 8 | k, text); u32 i; if (d->n) room(l, d->n); for (i = 0; i < d->n; i++) { void *w = ((void **)(d->p + i * ESIZE(d)))[!!v]; ((void **)l->p)[i] = text ? dup_(w) : w; l->n++; } return l; }

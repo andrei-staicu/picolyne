@@ -3,7 +3,7 @@
  * types that it is called with. Memory needs no collector: see runtime.c. */
 #include "cc.h"
 enum { L_EOF, L_NL = 128, L_IN, L_OUT, L_INT, L_REAL, L_TEXT, L_NAME, L_EQ, L_NE, L_LE, L_GE, L_SHL, L_SHR, L_POW, L_IDIV, L_ARROW, L_SET };
-struct lex { const char *p, *end, *at, *src, *file; int line, ni, out, tok, v, op; short ind[20]; u8 paren, bol; float f; name *nm; const char *s; u32 n; };	/* at: where the word begins */
+struct lex { const char *p, *end, *at, *src, *file, *br; int line, bline, ni, out, tok, v, op; short ind[20]; u8 paren, bol; float f; name *nm; const char *s; u32 n; };	/* at: where the word begins; br, bline: where the first open bracket is */
 static struct lex x; static int trying;	/* there is a 'try' somewhere */
 extern type t_text; type t_text = { T_PTR, 1, .size = 4, .align = 4, .of = &t_char }, t_mark = { T_PTR, 1, .size = 4, .align = 4, .of = &t_void };
 static type t_cell = { T_BOOL, 1, .size = 4, .align = 4 };	/* true or false in a list takes four bytes like everything else */
@@ -13,7 +13,7 @@ static struct fact *facts; static int changed, unsure, settled;
 static type t_any = { T_INT, 0, .size = 4, .align = 4 };	/* not known yet: the next look will tell; settled: nobody knows, so it is a whole number */
 struct var { struct var *next; name *nm, *mod; sym *s; type *t; struct fact *f; u8 alias, par, lent, shade; sym *own; node *is; };	/* alias: s is the address of an element; lent: a text that somebody else keeps; is: a plain number; shade: only known in its loop */
 struct def { struct def *next; name *nm, *mod; int np, line; name *par[8]; struct lex dflt[8], body, value; u8 simple, busy; }; static struct def *defs;	/* simple: only 'return value' */
-struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; type *ret; struct fact *rf; int done, nres; u8 pokes, fails; }; static struct inst *insts;	/* more: the second result and so on */
+struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; int line; type *ret; struct fact *rf; int done, nres; u8 pokes, fails; }; static struct inst *insts;	/* more: the second result and so on */
 struct rec { struct rec *next; name *nm, *mod; type *t; sym *zero; }; static struct rec *recs;
 struct mod { struct mod *next; name *nm; const char *file, *src, *end; int ran; }; static struct mod *mods; struct use { struct use *next; name *mod, *nm, *what; struct mod *m; }; static struct use *uses_;	/* nm in mod is what in m, or all of m */
 static struct var *globals, *vars; static struct inst *cur, *multi; static node *multin; static int needout; static name *scope, *home, *n_main, *n_ret; static int repl, temps, tries, looptries; static sym *ret;
@@ -24,7 +24,8 @@ static void *again[5];
 static void retry(void) { if (changed || unsure) __builtin_longjmp(again, 1); }
 static const char *spot;	/* what an error is about, when it is not the word that was read last */
 static void __attribute__((noreturn)) fault(const char *p, const char *m, const char *n) { if (on_error) on_error(); spot_ = p; from_ = x.src; file_ = x.file; die(m, n); }
-static void __attribute__((noreturn)) oops(const char *m, const char *n) { fault(x.at, m, n); } static void __attribute__((noreturn)) wrong(const char *m, const char *n) { fault(spot && spot >= x.src && spot < x.end ? spot : x.at, m, n); }
+static char *phrase(const char *a, const char *b, const char *c, const char *d);
+static void __attribute__((noreturn)) oops(const char *m, const char *n) { fault(x.at, m, n); } static void __attribute__((noreturn)) wrong(const char *m, const char *n) { if (on_error) on_error(); if (cur && cur->line) { char d[12], *p = d + 11; int k = cur->line; *p = 0; do *--p = '0' + k % 10; while (k /= 10); if (n) { const char *a = strchr(m, '@'); char *h = mem(strlen(m) + 1); memcpy(h, m, strlen(m)); if (a) h[a - m] = 0, m = phrase(h, n, a + 1, NULL); n = NULL; } m = phrase(m, " (called in line ", p, ")"); } fault(spot && spot >= x.src && spot < x.end ? spot : x.at, m, n); }
 /* ---- types ---- */
 static type *dicts;
 static type *list_of(type *e) { type *t; if (e->list) return e->list; t = mem(sizeof *t); t->k = T_PTR; t->uns = 1; t->size = t->align = 4; t->of = &lhead; t->elem = e; return e->list = t; }
@@ -83,7 +84,7 @@ again:	p = x.at = x.p;
 		{ int br = 0; const char *q = NULL; for (s = ++p; p < x.end && (*p != c || br) && *p != '\n'; p++) { if (*p == c && !q) q = p; if (*p == '\\') p++; else if (*p == '{') { if (p[1] == '{') p++; else if (p[1] != c) br++; } else if (*p == '}' && br) br--; } if ((p >= x.end || *p != c) && q) p = q; } if (p >= x.end || *p != c) oops("this text has no closing quote", NULL); x.s = s; x.n = p - s; x.p = p + 1; x.tok = L_TEXT; return;
 	}
 	{ int d = p + 1 < x.end ? p[1] : 0, t = p + 2 < x.end ? p[2] : 0, n = 1; static const char ops[] = "+-*/%&|^"; static const u8 on[] = { N_ADD, N_SUB, N_MUL, N_DIV, N_MOD, N_AND, N_OR, N_XOR }; x.tok = c;
-	  if (c == '(' || c == '[' || c == '{') x.paren++; if (c == ')' || c == ']' || c == '}') { if (x.paren) x.paren--; }
+	  if (c == '(' || c == '[' || c == '{') { if (!x.paren++) x.br = p, x.bline = x.line; } if (c == ')' || c == ']' || c == '}') { if (x.paren) x.paren--; }
 	  if ((c == '&' && d == '&') || (c == '|' && d == '|')) oops(c == '&' ? "write 'and'" : "write 'or'", NULL); if ((c == '+' && d == '+') || (c == '-' && d == '-')) { const char *q = p + 2; while (q < x.end && *q == ' ') q++; if (q >= x.end || *q == '\n' || *q == '#') oops(c == '+' ? "write: += 1" : "write: -= 1", NULL); }
 	  if (c == '=' && d == '=') x.tok = L_EQ, n = 2; else if (c == '!' && d == '=') x.tok = L_NE, n = 2; else if (c == '<' && d == '=') x.tok = L_LE, n = 2; else if (c == '>' && d == '=') x.tok = L_GE, n = 2; else if (c == '-' && d == '>') x.tok = L_ARROW, n = 2;
 	  else if (c == '<' && d == '<') { x.tok = L_SHL; n = 2; if (t == '=') x.tok = L_SET, x.op = N_SHL, n = 3; } else if (c == '>' && d == '>') { x.tok = L_SHR; n = 2; if (t == '=') x.tok = L_SET, x.op = N_SHR, n = 3; } else if (c == '*' && d == '*') x.tok = L_POW, n = 2; else if (c == '/' && d == '/') { x.tok = L_IDIV; n = 2; if (t == '=') x.tok = L_SET, x.op = 0, n = 3; }
@@ -96,6 +97,7 @@ static const char *opened;	/* the word that a block belongs to */
 static void want(int t)
 {
 	char *b = mem(2); if (x.tok == t) { next(); return; } b[0] = t;
+	if ((t == ')' || t == ']' || t == '}') && x.br && (x.tok == L_EOF || (x.at > x.br && x.line > x.bline))) { line_ = x.bline; fault(x.br, "this bracket is never closed", NULL); }
 	if (t == ':' && x.tok == '=') oops("'==' compares, '=' gives a value", NULL); if (t == ':' && x.tok == '{') oops("a block begins with ':', its lines stand further to the right", NULL);
 	if (t == ':' && opened) oops(x.tok == L_NL ? phrase("a ':' is missing at the end of '", opened, " ..'", NULL) : "a ':' is missing here, or something is wrong before it", NULL); oops("'@' is missing here", b);
 }
@@ -121,7 +123,7 @@ static void __attribute__((noreturn)) unknown(const char *what, const char *n, c
 {
 	struct var *v; struct def *d; struct fact *f; struct rec *r; const char *t; if (on_error) on_error(); best_ = NULL; best_n = 9; wanted = n;
 	if (!method) { for (v = vars; v; v = v->next) maybe(v->nm->s_); for (v = globals; v; v = v->next) if (v->nm) maybe(v->nm->s_); for (d = defs; d; d = d->next) maybe(d->nm->s_); for (r = recs; r; r = r->next) maybe(r->nm->s_); for (f = facts; f; f = f->next) if (f->scope == scope || f->scope == home) maybe(f->var->s_); }
-	if (list) maybe_all(list); if (method < 2) entry(NULL, method); if (method != 1 && !method && (t = instead(n))) fault(at, phrase(what, n, "': ", t), NULL);
+	if (list) maybe_all(list); if (!method) maybe_all(kw_); if (method < 2) entry(NULL, method); if (method != 1 && !method && (t = instead(n))) fault(at, phrase(what, n, "': ", t), NULL);
 	fault(at, best_ ? phrase(phrase(what, n, "'", NULL), ". Is it '", best_, "'?") : phrase(what, n, "'", NULL), NULL);
 }
 /* ---- calls into the library ---- */
@@ -158,7 +160,7 @@ static node *at(node *n), *mine(node *n);
 static node *append(node *l, type *e, node *v)
 {
 	v = fit(v, e, "an element"); if (isrec(e)) return lib("pl_addr", list_of(e), l, at(v), NULL, NULL);
-	return lib(istext(e) ? "pl_addt" : isbox(e) ? "pl_addl" : "pl_add", list_of(e), l, raw(mine(v)), NULL, NULL);
+	{ node *n = raw(mine(v)); int k = temps; n = lib(istext(e) ? "pl_addt" : isbox(e) ? "pl_addl" : "pl_add", list_of(e), l, n, NULL, NULL); if (num_(e)) temps = k; return n; }
 }
 static node *mine(node *n)	/* a text or list that nobody else has; v of a hidden variable: 2 is on the chain, 1 belongs to somebody else */
 {
@@ -300,7 +302,7 @@ static node *arg_(node *v, type *y, int poked)	/* as it is given to a function *
 { if (isrec(y)) return at(v); if (istext(y) && poked && v->op != N_CALL && !(v->op == N_VAR && !v->s->glob && !v->s->v)) return lib("pl_keep", &t_text, v, NULL, NULL, NULL); return owned(y) ? cast(v, y) : cast(v, y); }
 static node *here_in(struct def *d, node **v, type **types, name *nm)	/* the call is replaced by the value of 'return value' */
 {
-	struct lex keep = x; struct var *kv = vars, *p, *list = NULL; name *ks = scope, *kh = home; struct inst *kc = cur; const char *sp = spot; node *first = NULL, *r, *patch[8]; int i, np = 0, po = pokes; static struct inst none; sym *kr = ret;
+	struct lex keep = x; struct var *kv = vars, *p, *list = NULL; name *ks = scope, *kh = home; struct inst *kc = cur; const char *sp = spot; node *first = NULL, *r, *patch[8]; int i, np = 0, po = pokes; static struct inst none; none.line = line_; sym *kr = ret;
 	for (i = 0; i < d->np; i++) {
 		type *y = types[i]; node *a = v[i]; struct fact *f = fact(nm, d->par[i]); p = tmp_(sizeof *p); p->nm = d->par[i]; p->f = f; learn(f, y); p->t = y; p->next = list; list = p;
 		if (a->op == N_NUM && num_(y)) p->is = cast(a, y); else if (a->op == N_VAR && !a->s->glob && !a->v && a->t == y && !isrec(y)) p->s = a->s;
@@ -321,7 +323,7 @@ static node *instance(struct def *d, node **v, int n)	/* calls a function of the
 	for (t = insts; t; t = t->next) if (t->nm == nm) break;
 	if (!t) {
 		struct lex keep = x; struct var *kv = vars, *p; struct inst *kc = cur; name *ks = scope, *kh = home; sym *kr = ret, *kl = swap_locals(NULL), *par = NULL, **pq = &par; struct site *kst = sites; const char *sp = spot; void *since[2]; int kt = temps, kd = depth_, ku = nuser, out, kp = pokes, kf = fails, ktr = tries, klt = looptries, clean, kn = needout; node *body = NULL, **b = &body, *init = NULL, **iq = &init; type *ft;
-		brief_ = 0; t = mem(sizeof *t); t->nm = nm; t->d = d; t->next = insts; insts = t; t->rf = fact(nm, n_ret); t->nres = t->rf->n; t->ret = t->rf->t ? known(t->rf->t) : NULL; vars = NULL; cur = t; scope = nm; home = d->mod; temps = 0; depth_ = 0; nuser = 0; pokes = fails = tries = looptries = 0; sites = NULL; spot = NULL; t->pokes = t->fails = 1; needout = clean = 0;
+		brief_ = 0; t = mem(sizeof *t); t->nm = nm; t->d = d; t->line = line_; t->next = insts; insts = t; t->rf = fact(nm, n_ret); t->nres = t->rf->n; t->ret = t->rf->t ? known(t->rf->t) : NULL; vars = NULL; cur = t; scope = nm; home = d->mod; temps = 0; depth_ = 0; nuser = 0; pokes = fails = tries = looptries = 0; sites = NULL; spot = NULL; t->pokes = t->fails = 1; needout = clean = 0;
 		ft = func_of(t->ret ? isrec(t->ret) ? list_of(t->ret) : t->ret : t->rf->set ? &t_int : &t_void); ft->open = 1; brief_ = 1; t->f = mem(sizeof *t->f); t->f->kind = K_FUNC; t->f->glob = 1; t->f->nm = d->nm; t->f->t = ft; trees_since(since, 0); out = nuser++; ret = t->ret ? hidden(isrec(t->ret) ? list_of(t->ret) : t->ret) : NULL;
 		for (i = 0; i < d->np; i++) {
 			type *y = types[i]; int al = isrec(y); struct fact *f = fact(nm, d->par[i]); p = tmp_(sizeof *p); p->nm = d->par[i]; p->f = f; learn(f, y); p->t = al ? y : known(f->t); p->alias = al; p->par = 1; p->next = vars; vars = p;
