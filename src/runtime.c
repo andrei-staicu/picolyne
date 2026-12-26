@@ -224,13 +224,15 @@ static int i2c1(u32 cmd) { u32 a = micros(); R(IB + 0x10) = cmd; while (!(R(IB +
 static void i2cto(int a) { if ((R(0x40028024) & 31) != 3) { route(4, 3, 0x5a); route(5, 3, 0x5a); } R(IB + 0x6c) = 0; R(IB) = 1 | 2 << 1 | 1 << 5 | 1 << 6 | 1 << 8; R(IB + 0x3c) = R(IB + 0x38) = 0; R(IB + 0x1c) = 600; R(IB + 0x20) = 900; R(IB + 0xa0) = 56; R(IB + 0x7c) = 46; R(IB + 4) = a & 127; R(IB + 0x6c) = 1; }
 struct list *pl_i2cr(int a, int reg, int n, int line) { struct list *l = pl_list(4 << 8 | L_INT, 0); int i, r; i2cto(a); r = i2c1(reg & 255); for (i = 0; i < n && r >= 0; i++) if ((r = i2c1(1 << 8 | (i ? 0 : 1 << 10) | (i + 1 == n ? 1 << 9 : 0))) >= 0) pl_add(l, r); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); return l; }
 void pl_i2cw(int a, struct list *l, int line) { u32 i; int r = 0; i2cto(a); for (i = 0; i < l->n && r >= 0; i++) r = i2c1((((int *)l->p)[i] & 255) | (i + 1 == l->n ? 1 << 9 : 0)); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); }
-/* ---- a chain of WS2812 lights, 0xRRGGBB each: the third PIO makes the signal, 10 ticks of 125 ns for a bit ---- */
-#define PIO 0x50400000
+/* ---- a chain of WS2812 lights, 0xRRGGBB each: a part of the first PIO makes the signal, 10 ticks of 125 ns for a
+ * bit. The radio has the third PIO, so nothing is reset here; state machine 3 and the last 4 instructions are taken. */
+#define PIO 0x50200000
+#define SM (PIO + 0xc8 + 3 * 24)
 void pl_pixels(int p, struct list *l, int line)
 {
-	static const u16 prog[] = { 0x6121, 0xe101, 0xa401, 0xe000 }; u32 i; if (pl_pins(p, line) < 0) return;	/* out x, 1 [1]; set pins, 1 [1]; mov pins, x [4]; set pins, 0 */
-	if ((R(0x40028004 + p * 8) & 31) != 8 || !(R(PIO) & 1)) { R(0x40023000) = 1 << 13; while (!(R(0x40020008) >> 13 & 1)) ; R(PIO) = 0; for (i = 0; i < 4; i++) R(PIO + 0x48 + i * 4) = prog[i]; R(PIO + 0xc8) = 18 << 16 | 192 << 8; R(PIO + 0xcc) = 3 << 12; R(PIO + 0xd0) = 1 << 17 | 24 << 25 | 1 << 30; R(PIO + 0xdc) = p | p << 5 | 1 << 20 | 1 << 26; R(PIO + 0xd8) = 0xe081; R(PIO + 0xd8) = 0; route(p, 8, 0x52); R(PIO) = 1; }
-	for (i = 0; i < l->n; i++) { u32 c = ((u32 *)l->p)[i]; while (R(PIO + 4) & 1 << 16) ; R(PIO + 0x10) = (c >> 8 & 255) << 24 | (c >> 16 & 255) << 16 | (c & 255) << 8; } while (!(R(PIO + 4) & 1 << 24)) ; usleep(400);
+	static const u16 prog[] = { 0x6121, 0xe101, 0xa401, 0xe000 }; u32 i, a; if (pl_pins(p, line) < 0) return;	/* out x, 1 [1]; set pins, 1 [1]; mov pins, x [4]; set pins, 0 */
+	if ((R(0x40028004 + p * 8) & 31) != 6 || !(R(PIO) & 8)) { R(0x40023000) = 1 << 11; for (a = 0; a < 100000 && !(R(0x40020008) >> 11 & 1); a++) ; R(PIO + 0x3000) = 8; for (i = 0; i < 4; i++) R(PIO + 0x48 + (28 + i) * 4) = prog[i]; R(SM) = 18 << 16 | 192 << 8; R(SM + 4) = 31 << 12 | 28 << 7; R(SM + 8) = 1 << 17 | 24 << 25 | 1 << 30; R(SM + 20) = p | p << 5 | 1 << 20 | 1 << 26; R(SM + 16) = 0xe081; R(SM + 16) = 28; route(p, 6, 0x52); R(PIO + 0x2000) = 8; }
+	for (a = micros(), i = 0; i < l->n; i++) { u32 c = ((u32 *)l->p)[i]; while (R(PIO + 4) & 1 << 19) if (micros() - a > 1000000) return; R(PIO + 0x1c) = (c >> 8 & 255) << 24 | (c >> 16 & 255) << 16 | (c & 255) << 8; } while (!(R(PIO + 4) & 1 << 27)) if (micros() - a > 1000000) return; usleep(400);
 }
 /* ---- JSON: the value at "main.temp" or "list.0.name" ---- */
 static const char *js(const char *s) { while (isspace((u8)*s) || *s == ',' || *s == ':') s++; return s; }

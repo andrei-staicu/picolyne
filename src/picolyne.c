@@ -98,7 +98,7 @@ static int skip(int t) { if (x.tok != t) return 0; next(); return 1; }
 static const char *opened;	/* the word that a block belongs to */
 static void want(int t)
 {
-	char *b = mem(2); if (x.tok == t) { next(); return; } b[0] = t;
+	char *b; if (x.tok == t) { next(); return; } b = mem(2); b[0] = t;
 	if ((t == ')' || t == ']' || t == '}') && x.br && (x.tok == L_EOF || (x.at > x.br && x.line > x.bline))) { line_ = x.bline; fault(x.br, "this bracket is never closed", NULL); }
 	if (t == ':' && x.tok == '=') oops("'==' compares, '=' gives a value", NULL); if (t == ':' && x.tok == '{') oops("a block begins with ':', its lines stand further to the right", NULL);
 	if (t == ':' && opened) oops(x.tok == L_NL ? phrase("a ':' is missing at the end of '", opened, " ..'", NULL) : "a ':' is missing here, or something is wrong before it", NULL); oops("'@' is missing here", b);

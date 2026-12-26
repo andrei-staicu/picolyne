@@ -57,7 +57,7 @@ static sym *far_;	/* large things in memory that this function uses; busy ones g
 node *var(sym *s) { node *n = mk(s->kind == K_FUNC ? N_FUNC : N_VAR, s->t, NULL, NULL); n->s = s; s->weight += weight(); if (s->glob && s->kind == K_VAR && s->t->size > 64) { if (!s->seen) s->seen = 1, s->next = far_, far_ = s; } return n; }
 node *decay(node *n)
 {
-	if (n->t->k == T_ARRAY) { node *r = addr_of(n); r->t = ptr_to(n->t->of); return r; }
+	if (n->t->k == T_ARRAY) { node *r; if (n->op == N_VAR) { n->s->taken = 1; return mk(N_ADDR, ptr_to(n->t->of), n, NULL); } r = addr_of(n); r->t = ptr_to(n->t->of); return r; }
 	if (n->t->k == T_FUNC) { node *r = mk(N_ADDR, ptr_to(n->t), n, NULL); if (n->op == N_DEREF) return n->a; return r; }
 	return n;
 }
