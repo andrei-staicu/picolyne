@@ -12,9 +12,13 @@ static char *more_(u32 n) { long r = sys(NR_mmap2, 0, n, talk_ ? 7 : 3, 0x22, -1
 void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 1024) return more_((n + 4095) & ~4095); if (at_ + n > end_) at_ = more_(4096), end_ = at_ + 4096; p = at_; at_ += n; return p; }
 /* trees live until the function is written */
 struct pool { struct pool *next; char b[4092]; }; static struct pool *pool_, *full; static u32 used = 4092;
-void *tmp_(u32 n) { void *p; n = (n + 3) & ~3u; if (n > 4092) return more_(n); if (used + n > 4092) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(4096); q->next = pool_; pool_ = q; used = 0; } p = pool_->b + used; memset(p, 0, n); used += n; return p; }
-int brief_; static void *some(u32 n) { return brief_ ? tmp_(n) : mem(n); }	/* PicoLyne looks several times: what one look makes goes away with its trees */
-void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = 4092; }
+static struct pool *look_; static u32 lused = 4092;	/* and this until the next look at the program */
+static void *from_pool(struct pool **l, u32 *used_, u32 n) { void *p; n = (n + 3) & ~3u; if (n > 4092) return more_(n); if (*used_ + n > 4092) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(4096); q->next = *l; *l = q; *used_ = 0; } p = (*l)->b + *used_; memset(p, 0, n); *used_ += n; return p; }
+void *tmp_(u32 n) { return from_pool(&pool_, &used, n); } void *lasting(u32 n) { return from_pool(&look_, &lused, n); }
+int brief_; static void *some(u32 n) { return brief_ == 2 ? lasting(n) : brief_ ? tmp_(n) : mem(n); }	/* PicoLyne looks several times: what one look makes goes away with its trees */
+static void give(struct pool **l) { while (*l) { struct pool *q = *l; *l = q->next; q->next = full; full = q; } }
+void drop_trees(void) { give(&pool_); used = 4092; }
+u32 trees(void) { u32 n = 0; struct pool *q; for (q = pool_; q; q = q->next) n++; return n; }	/* how many pages they take */
 void (*on_error)(void);
 void trees_since(void **m, int back) { if (!back) { m[0] = pool_; m[1] = (void *)used; return; } while (pool_ != m[0]) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = (u32)m[1]; }	/* remembers, or gives back what came after */
 void die(const char *m, const char *nm)
@@ -26,7 +30,7 @@ static name *names_[128];
 name *intern(const char *s, u32 n) { u32 h = n, i; name *p; for (i = 0; i < n; i++) h = h * 31 + s[i]; for (p = names_[h & 127]; p; p = p->next) if (p->h == h && !strncmp(p->s_, s, n) && !p->s_[n]) return p; p = mem(sizeof *p + n + 1); p->h = h; memcpy(p->s_, s, n); p->next = names_[h & 127]; return names_[h & 127] = p; }
 char *whole(const char *path, u32 *n, u32 *room) { int fd = sys(NR_open, path, 0, 0); char *b; if (fd < 0) return NULL; b = readall(fd, n, room); sys(NR_close, fd); if (!b) die("out of memory", NULL); return b; }
 struct grow { u8 *p; u32 n, room; };
-static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = g->room ? g->room * 2 : 4096; u8 *q; while (r < g->n + n) r *= 2; q = (u8 *)more_(r); memcpy(q, g->p, g->n); if (g->p) sys(NR_munmap, g->p, g->room); g->p = q; g->room = r; } }
+static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = (g->room + g->room / 4 + 4096) & ~4095u; u8 *q; while (r < g->n + n) r += 4096; q = (u8 *)more_(r); memcpy(q, g->p, g->n); if (g->p) sys(NR_munmap, g->p, g->room); g->p = q; g->room = r; } }
 static struct grow T, D, R, F, L;		/* text, data, relocations, places to fill in, labels of a function */
 u32 nbss = 640; u8 *data_; u32 ndata;
 /* ---- types ---- */
@@ -194,7 +198,7 @@ node *text(const char *s, u32 n)
 	if (i >= S.n) { u32 o = data_room(n + 1, 1); memcpy(D.p + o, s, n); D.p[o + n] = 0; grow(&S, 8); ((u32 *)(S.p + S.n))[0] = o; ((u32 *)(S.p + S.n))[1] = n; S.n += 8; i = S.n - 8; }
 	v = some(sizeof *v); v->t = array_of(&t_char, n + 1); v->kind = K_VAR; v->glob = v->def = 1; v->off = *(u32 *)(S.p + i); r = mk(N_VAR, v->t, NULL, NULL); r->s = v; return r;
 }
-void start_again(void) { T.n = 4; D.n = keep_; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = far_ = NULL; drop_trees(); }	/* the second look at a program knows its types */
+void start_again(void) { T.n = 4; D.n = keep_; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = far_ = NULL; drop_trees(); give(&look_); lused = 4092; }	/* the second look at a program knows its types */
 sym *swap_locals(sym *s) { sym *o = locals; locals = s; return o; }
 /* ---- library ---- */
 static char *libnames;
