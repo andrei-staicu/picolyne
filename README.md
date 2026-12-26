@@ -1,3 +1,5 @@
+<p align="center"><img src="logo/logo.svg" width="260" alt="PicoLyne"></p>
+
 # PicoLyne
 
 A small language made for this board. It reads like Python, and the compiler that runs on the Pico itself turns it into native ARM code. There is no interpreter and no virtual machine, and nothing to install on a computer.
