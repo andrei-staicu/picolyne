@@ -232,7 +232,7 @@ Files and the system: `read(file) write(file, text) append(file, text) exists(fi
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. A program of 700 lines needs about 280 KB of memory to compile, one of 90 lines 110 KB. Do not take elements away from a list of records while a loop goes over it.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. A program of 700 lines needs about 280 KB of memory to compile, one of 90 lines 110 KB. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.

@@ -68,6 +68,8 @@ static void *dup_(void *v) { if (!v) return NULL; if (WHAT(v)) return copy(v, 0,
 struct list *pl_lcopy(struct list *l) { return chain(copy(l, 0, l->n)); }
 struct list *pl_lkeep(struct list *l) { return onchain(l) ? l : pl_lcopy(l); }
 struct list *pl_lown(struct list *old, struct list *l) { struct temp **t; if (l) { if ((t = onchain(l))) *t = (*t)->next; else l = copy(l, 0, l->n); } drop(old); return l; }
+struct list *pl_swap(struct list *old, struct list *l) { l = pl_lown(NULL, l); if (old) HEAD(old)->next = S->late, S->late = HEAD(old); return l; }	/* a function replaces a list of the main program: its caller may still look at the old one */
+void pl_late(void) { struct temp *t; while ((t = S->late)) S->late = t->next, drop(t + 1); }
 void *pl_take(void **v) { void *r = *v; *v = NULL; return r ? chain(r) : room_(0); }	/* a further result of a function */
 FAST struct list *pl_add(struct list *l, int v) { *(int *)pl_more(l) = v; return l; }
 struct list *pl_addt(struct list *l, const char *s) { char *t = pl_own(NULL, T0(s)); *(char **)pl_more(l) = t; return l; }
@@ -79,7 +81,7 @@ struct list *pl_rec(int what, u32 own, const void *r) { return pl_addr(pl_list(w
 struct list *pl_from(int what, const void *p, int n) { struct list *l = pl_list(what, 0); room(l, n); l->n = n; memcpy(l->p, p, n * ESIZE(l)); return l; }
 static int where_(struct list *l, int i, int line) { int k = i < 0 ? i + (int)l->n : i; if (k < 0 || k >= (int)l->n) { if (l->n) stop_(line, "no element %d in a list of %d", i, l->n); else pl_stop("the list is empty", line); return -1; } return k; }
 void *pl_at(struct list *l, int i, int line) { int k = where_(l, i, line); return k < 0 ? memset(room_(ESIZE(l)), 0, ESIZE(l)) : l->p + k * ESIZE(l); }
-static void out_(struct list *l, u32 k) { u32 s = ESIZE(l); char *p = l->p + k * s; memmove(p, p + s, (--l->n - k) * s); }
+static void out_(struct list *l, u32 k) { u32 s = ESIZE(l); char *p = l->p + k * s; memmove(p, p + s, (--l->n - k) * s); memset(l->p + l->n * s, 0, s); }
 void pl_del(struct list *l, int i, int line) { int k = where_(l, i, line); if (k < 0) return; unowned(l->p + k * ESIZE(l), l->own); out_(l, k); }
 int pl_pop(struct list *l, int i, int line) { int k = where_(l, i, line), v; if (k < 0) return KIND(l) == L_LIST ? (int)pl_list(4 << 8 | L_INT, 0) : l->own ? (int)room_(0) : 0; v = ((int *)l->p)[k]; if (l->own) chain((void *)v); out_(l, k); return v; }
 struct list *pl_rpop(struct list *l, int i, int line) { int k = where_(l, i, line); struct list *r; if (k < 0) k = 0, r = pl_list(WHAT(l), l->own), memset(pl_more(r), 0, ESIZE(l)); else r = pl_rec(WHAT(l), l->own, l->p + k * ESIZE(l)), pl_del(l, k, line); return r; }

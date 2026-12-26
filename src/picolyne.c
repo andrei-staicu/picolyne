@@ -8,10 +8,10 @@ static struct lex x; static int trying;	/* there is a 'try' somewhere */
 extern type t_text; type t_text = { T_PTR, 1, .size = 4, .align = 4, .of = &t_char }, t_mark = { T_PTR, 1, .size = 4, .align = 4, .of = &t_void };
 static type t_cell = { T_BOOL, 1, .size = 4, .align = 4 };	/* true or false in a list takes four bytes like everything else */
 static type lhead = { T_STRUCT, .size = 16, .align = 4 };
-struct fact { struct fact *next; name *scope, *var; type *t; u8 shared, set, left, used, n; };	/* set: gets a new value inside, so it has to be a copy; left, used: a loop did not keep its last text, but somebody reads it; n: how many results */
+struct fact { struct fact *next; name *scope, *var; type *t; u8 shared, set, left, used, moves, n; };	/* set: gets a new value inside, so it has to be a copy; left, used: a loop did not keep its last text, but somebody reads it; n: how many results */
 static struct fact *facts; static int changed, unsure, settled;
 static type t_any = { T_INT, 0, .size = 4, .align = 4 };	/* not known yet: the next look will tell; settled: nobody knows, so it is a whole number */
-struct var { struct var *next; name *nm, *mod; sym *s; type *t; struct fact *f; u8 alias, par, lent, shade; sym *own; node *is; };	/* alias: s is the address of an element; lent: a text that somebody else keeps; is: a plain number; shade: only known in its loop */
+struct var { struct var *next; name *nm, *mod; sym *s; type *t; struct fact *f; u8 alias, par, lent, shade, add; sym *own, *in, *nth; type *box; node *is; };	/* alias: s is the address of an element; lent: a text that somebody else keeps; is: a plain number; shade: only known in its loop; in, nth, box: the element is looked up each time, because the list may move */
 struct def { struct def *next; name *nm, *mod; int np, line; name *par[8]; struct lex *dflt[8], body, value; u8 simple, busy; }; static struct def *defs;	/* simple: only 'return value' */
 struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; int line; type *ret; struct fact *rf; int done, nres; u8 pokes, fails, swaps, drops; }; static struct inst *insts;	/* more: the second result and so on */
 struct rec { struct rec *next; name *nm, *mod; type *t; sym *zero; }; static struct rec *recs;
@@ -221,12 +221,12 @@ static struct var *var_(name *n, type *t)	/* t: gets a value of this type; witho
 	} else if (t && !v->alias) learn(v->f, t);
 	return v;
 }
-static node *value(struct var *v) { owner.f = v->f; owner.deep = 0; if (v->is) return number(v->is->v, v->is->t); return v->alias ? deref(var(v->s)) : var(v->s); }
+static node *value(struct var *v) { owner.f = v->f; owner.deep = 0; if (v->is) return number(v->is->v, v->is->t); if (v->in) { node *p = binary(N_ADD, field(var(v->in), 8, ptr_to(&t_int)), binary(N_MUL, var(v->nth), num1(esize(v->box) / 4))); p = deref(cast(v->add ? binary(N_ADD, p, num1(1)) : p, ptr_to(v->t))); p->t = v->t; return p; } return v->alias ? deref(var(v->s)) : var(v->s); }
 static node *put_in(struct var *v, node *n)
 {
 	if (v->lent || v->is) return n; if (isrec(v->t) || v->alias) { if (v->alias && v->f->set) pokes++; return into(value(v), n); } n = fit(n, v->t, v->nm->s_); if (!owned(v->t)) return assign(var(v->s), n);
 	if (v->par && isbox(v->t)) { node *o; if (!v->own) { v->f->set = 1; unsure = 1; return n; } o = cond(var(v->own), var(v->s), number(0, v->t)); return seq(assign(var(v->s), lib("pl_lown", v->t, o, mine(n), NULL, NULL)), assign(var(v->own), num1(1))); }	/* the list from outside stays as it is */
-	if (v->s->glob) pokes++, swaps += isbox(v->t); return assign(var(v->s), lib(istext(v->t) ? "pl_own" : "pl_lown", v->t, var(v->s), mine(n), NULL, NULL));
+	if (v->s->glob) pokes++, swaps += isbox(v->t); return assign(var(v->s), lib(istext(v->t) ? "pl_own" : v->s->glob && scope != home ? "pl_swap" : "pl_lown", v->t, var(v->s), mine(n), NULL, NULL));
 }
 /* ---- texts with {values} inside ---- */
 struct fm { char *b; u32 n, room; node *first, **q; };
@@ -427,11 +427,11 @@ static struct var *counter(name *nm, type *t, struct inside *in)	/* the variable
 { struct var *v; char b[80]; u32 k = 0, n; const char *s; if (!in) return var_(nm, t); for (s = nm->s_; *s && k < 60; ) b[k++] = *s++; b[k++] = '@'; for (n = in->start.p - in->start.src; n; n /= 10) b[k++] = '0' + n % 10; v = tmp_(sizeof *v); v->nm = nm; v->f = fact(scope, intern(b, k)); learn(v->f, t); v->t = known(v->f->t ? v->f->t : t); v->s = hidden(v->t); v->shade = 1; v->next = vars; return vars = v; }
 static struct inside *apart(name *nm, type *t, struct inside *in, struct inside *own)	/* a loop may use a name again for something of another kind: that one is only known there */
 { type *o; if (in) return in; o = fact(scope, nm)->t; if (!o || blank(o) || blank(t) || o == t || (num_(o) && num_(t)) || (isbox(o) && isbox(t) && !o->n == !t->n)) return NULL; own->start = x; return own; }
-struct side { sym *h; type *t, *key; node *open, *first, *last; };	/* what a loop goes over */
+struct side { sym *h; type *t, *box; node *open, *first, *last; u8 add; };	/* what a loop goes over */
 static void enter_(node ***q, struct side *s, node *e)
 {
 	type *t = known(e->t); if (!istext(t) && !isbox(t)) { retry(); wrong(phrase("for needs range(..), a list, a dictionary or a text, not ", called(e->t), num_(e->t) ? ": range(..) counts" : NULL, NULL), NULL); }
-	s->t = t; s->h = hidden(t); emit(q, s->open = nothing()); if (temps) { sym *m = hidden(&t_mark); s->open->op = S_EXPR; s->open->a = assign(var(m), lib("pl_mark", &t_mark, NULL, NULL, NULL, NULL)); s->last = stm(lib("pl_release", &t_void, var(m), NULL, NULL, NULL)); } else s->last = nothing(); temps = 0; emit(q, s->first = stm(assign(var(s->h), e)));
+	s->t = s->box = t; s->h = hidden(t); emit(q, s->open = nothing()); if (temps) { sym *m = hidden(&t_mark); s->open->op = S_EXPR; s->open->a = assign(var(m), lib("pl_mark", &t_mark, NULL, NULL, NULL, NULL)); s->last = stm(lib("pl_release", &t_void, var(m), NULL, NULL, NULL)); } else s->last = nothing(); temps = 0; emit(q, s->first = stm(assign(var(s->h), e)));
 }
 static sym *moved; static int changes_; static void watch(node *n, int before) { if (before && n->op == N_ASSIGN && n->a->op == N_VAR && n->a->s == moved) changes_ = 1; }
 static void careful(struct side *s, node *body, int swapped, int dropped)	/* the variable gets another value inside of the loop: the loop keeps the old one */
@@ -442,7 +442,7 @@ static void careful(struct side *s, node *body, int swapped, int dropped)	/* the
 static struct var *lend(name *nm, struct side *s, node ***q, node *from, sym *k, struct inside *in, node **after)	/* element k as nm; from: its address */
 {
 	type *e = istext(s->t) ? &t_text : s->t->elem; struct var *w; struct fact *f; struct inside mine_; in = apart(nm, e, in, &mine_);
-	if (isrec(e) || isbox(e)) { w = split && scope == home ? lasting(sizeof *w) : tmp_(sizeof *w); w->nm = nm; w->t = e; w->alias = 1; w->shade = in != NULL; if (split && scope == home && !in) brief_ = 2, w->s = global(NULL, ptr_to(e)), reserve(w->s, 1), brief_ = 1; else w->s = hidden(ptr_to(e)); w->f = fact(scope, nm); if (!in) learn(w->f, e); w->next = vars; vars = w; emit(q, stm(assign(var(w->s), from))); return w; }
+	if (isrec(e) || isbox(e)) { w = split && scope == home ? lasting(sizeof *w) : tmp_(sizeof *w); w->nm = nm; w->t = e; w->alias = 1; w->shade = in != NULL; if (split && scope == home && !in) brief_ = 2, w->s = global(NULL, ptr_to(e)), reserve(w->s, 1), brief_ = 1; else w->s = hidden(ptr_to(e)); w->f = fact(scope, nm); if (!in) learn(w->f, e); if (w->f->moves && !istext(s->t)) w->in = s->h, w->nth = k, w->box = s->box, w->add = s->add; w->next = vars; vars = w; if (!w->in) emit(q, stm(assign(var(w->s), from))); else w->shade = 1; return w; }
 	if (!istext(e)) { node *v = deref(from); v->t = e; w = counter(nm, e, in); emit(q, stm(put_in(w, v))); return w; }
 	f = in ? NULL : fact(scope, nm); if (istext(s->t)) { sym *c = hidden(&t_int); node *p; c->taken = 1; p = mk(N_DEREF, &t_uchar, binary(N_ADD, cast(var(s->h), ptr_to(&t_uchar)), var(k)), NULL); emit(q, stm(assign(var(c), p))); from = cast(addr_of(var(c)), &t_text); } else { from = deref(from); from->t = e; }
 	if (!in && (f->set || f->shared)) { w = var_(nm, e); emit(q, stm(put_in(w, from))); temps = 0; return w; }	/* a copy of its own */
@@ -467,12 +467,12 @@ static void loop(node ***q, struct inside *in)	/* after 'for' */
 		emit(q, stm(assign(var(k), num1(0)))); y = s.t; depth_++; c = istext(y) ? truth(mk(N_DEREF, &t_uchar, binary(N_ADD, cast(var(s.h), ptr_to(&t_uchar)), var(k)), NULL)) : binary(N_LT, var(k), field(var(s.h), 0, &t_int)); if (zi) c = binary(N_LAND, c, istext(z.t) ? truth(mk(N_DEREF, &t_uchar, binary(N_ADD, cast(var(z.h), ptr_to(&t_uchar)), var(k)), NULL)) : binary(N_LT, var(k), field(var(z.h), 0, &t_int)));
 		if (isdict(y)) {
 			type *ke = y->n == 1 ? &t_text : y->n == 3 && !settled ? (unsure = 1, &t_any) : &t_int; struct side a = s; int kn = y->n; pt = hidden(ptr_to(&t_int)); emit(&fq, stm(assign(var(pt), binary(N_ADD, field(var(s.h), 8, ptr_to(&t_int)), binary(N_MUL, var(k), num1(esize(y) / 4)))))); a.t = list_of(ke); (void)kn; lend(nm, &a, &fq, cast(var(pt), ptr_to(ke)), k, in, &after);
-			if (nm2) { a.t = list_of(y->elem); lend(nm2, &a, &fq, cast(binary(N_ADD, var(pt), num1(1)), ptr_to(y->elem->k == T_BOOL ? &t_cell : y->elem)), k, in, &after2); }
+			if (nm2) { a.t = list_of(y->elem); a.add = 1; lend(nm2, &a, &fq, cast(binary(N_ADD, var(pt), num1(1)), ptr_to(y->elem->k == T_BOOL ? &t_cell : y->elem)), k, in, &after2); }
 		} else {
 #define ELEMENT(s) (istext(s.t) ? NULL : binary(N_ADD, field(var(s.h), 8, ptr_to(s.t->elem->k == T_BOOL ? &t_cell : s.t->elem)), var(k)))
 			if (en) { struct inside own; struct var *w = counter(nm, &t_int, apart(nm, &t_int, in, &own)); emit(&fq, stm(put_in(w, binary(N_ADD, var(k), i0)))); } lend(en ? nm2 : nm, &s, &fq, ELEMENT(s), k, in, &after); if (zi) lend(nm2, &z, &fq, ELEMENT(z), k, in, &after2); }
 		bq = fq; if (in) inner(&fq, in); else emit(&fq, body()); step = stm(assign(var(k), binary(N_ADD, var(k), num1(1)))); depth_--; n = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, first, NULL), step); n->c = c;
-		if (pokes != po) { struct var *w; for (w = vars; w && w != kv; w = w->next) if (w->lent && !in && !w->f->set) { w->f->set = 1; changed = 1; } }	/* its text could be gone: with a copy of its own from now on */
+		if (pokes != po) { struct var *w; for (w = vars; w && w != kv; w = w->next) if (w->alias && !w->par && !w->in && !w->f->moves) w->f->moves = changed = 1; else if (w->lent && !in && !w->f->set) { w->f->set = 1; changed = 1; } }	/* its text could be gone: with a copy of its own from now on */
 		careful(&s, *bq, swaps != so, drops != dr); if (zi) careful(&z, *bq, swaps != so, drops != dr); if (after) { node *t = after; after = t->next; t->next = NULL; emit(q, t); } if (after2) { node *t = after2; after2 = t->next; t->next = NULL; emit(q, t); }
 		emit(q, n); emit(q, after); emit(q, after2); if (z.last) emit(q, z.last); emit(q, s.last); temps = kt; if (in) vars = kv; else unshade(kv);
 	}
@@ -742,7 +742,7 @@ static void compound(node ***q)
 }
 static void line(node ***q)
 {
-	int nx = follows(), at = x.line; node *n = NULL, **p = &n; temps = 0; nest = 0; hint = NULL; spot = NULL; owner.f = NULL;
+	int nx = follows(), at = x.line, sw = swaps; node *n = NULL, **p = &n; temps = 0; nest = 0; hint = NULL; spot = NULL; owner.f = NULL;
 	if (x.tok == L_IN) oops("this line stands too far to the right", NULL);
 	if (x.tok == L_NAME && nx != '=' && nx != '.') {
 		const char *s = x.nm->s_;
@@ -754,6 +754,7 @@ static void line(node ***q)
 	}
 	simple(&p); newline();
 	if (n && temps) { sym *m = hidden(&t_mark); node *a = stm(assign(var(m), lib("pl_mark", &t_mark, NULL, NULL, NULL, NULL))), *z = stm(lib("pl_release", &t_void, var(m), NULL, NULL, NULL)); a->line = z->line = at; emit(q, a); emit(q, n); emit(q, z); } else emit(q, n);
+	if (scope == home && swaps != sw) emit(q, stm(lib("pl_late", &t_void, NULL, NULL, NULL, NULL)));	/* nobody has the old lists in his hands any more */
 	temps = 0;
 }
 static const char *instead(const char *n)	/* for people who know other languages */

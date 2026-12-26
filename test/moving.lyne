@@ -1,0 +1,41 @@
+record B:
+    x = 1
+    name = "n"
+l = [B(i, "b" + str(i)) for i in range(3)]
+k = 0
+for b in l:
+    if len(l) < 40:
+        for i in range(10): l.append(B(100, "new"))
+    b.x += 1000
+    b.name += "!"
+print [b.x for b in l[:4]], [b.name for b in l[:4]], len(l)
+g = [[1], [2]]
+for r in g:
+    if len(g) < 9: g.append([7])
+    r.append(5)
+print g
+d = {"a": [1], "b": [2]}
+for key, v in d.items():
+    if len(d) < 20: d["k" + str(len(d))] = []
+    v.append(9)
+print len(d), d["a"], d["b"]
+for b in l: b.x = 0
+print sum(b.x for b in l)
+items = [1, 2, 3]
+def reset(l):
+    items = [9]
+    items = [8, 8]
+    t = [5, 5, 5, 5]
+    return l[0] + l[2] + len(items) + t[0]
+def reset2(l):
+    global items
+    items = [9] * 5
+    t = [5, 5, 5, 5]
+    items = [6]
+    return l[0] + l[2] + len(items) + t[0]
+print reset(items), items, reset2(items), items
+def tick():
+    items = items + [len(items)]
+    if len(items) > 5: items = items[3:]
+for i in range(1000): tick()
+print items
