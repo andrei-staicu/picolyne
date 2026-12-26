@@ -184,7 +184,7 @@ int pl_answer(void) { return S->busy && pl_exists(slot()); }
 char *pl_fetched(void) { char *p; if (!S->busy) return room_(0); while (!pl_exists(slot())) usleep(20000); p = pl_read(slot()); unlink(slot()); S->busy = 0; onward(); return p; }
 char *pl_fetch(const char *u, const char *body) { int st; char *c, *p; while (S->busy && !pl_answer()) usleep(20000); c = pl_cat("curl -sfL ", quote(u)); if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); p = sent(c, &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
 char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quote(pl_cat("+", f))) : "date '+%H:%M:%S'"); }
-char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
+char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
 /* time and pins */
 int pl_pins(int p, int line), pl_level(int p, int line);

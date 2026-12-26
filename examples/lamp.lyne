@@ -9,7 +9,7 @@ window.button("off", "Off")
 window.button("end", "Close")
 forever:
     what = window.pressed()
-    if eof() or what == "end": stop
+    if what == "end" or eof(): stop
     if what == "on": led on
     if what == "off": led off
     window.label("state", "The light is " + what)
