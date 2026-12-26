@@ -40,12 +40,13 @@ static const char *called(type *t)
 }
 static char *phrase(const char *a, const char *b, const char *c, const char *d) { const char *v[] = { a, b, c, d }; char *m = mem(240), *p = m; int i; for (i = 0; i < 4; i++) { const char *q = v[i]; while (q && *q && p < m + 230) *p++ = *q++; } return m; }
 static int any(type *t) { return t == &t_any || (t->elem && any(t->elem)); } static type *norm(type *t) { return isint(t) && t->k != T_BOOL && t != &t_any ? &t_int : t; }
+static const char *upto(const char *s) { const char *e = strchr(s, '@'); char *b; if (!e) return s; b = mem(e - s + 1); memcpy(b, s, e - s); return b; }	/* the name of a loop's own variable */
 static int blank(type *t) { return t == &t_any || t->k == T_VOID; }
 static type *merge(type *a, type *b, const char *what)
 {
 	if (!a || a == b || a == &t_any) return b; if (b == &t_any) return a; if (num_(a) && num_(b)) return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : a->k == T_BOOL && b->k == T_BOOL ? a : &t_int;
 	if (isbox(a) && isbox(b) && !a->n == !b->n && (a->n == b->n || a->n == 3 || b->n == 3)) { type *e = blank(a->elem) ? b->elem : blank(b->elem) ? a->elem : (num_(a->elem) && num_(b->elem)) || (isbox(a->elem) && isbox(b->elem)) ? merge(a->elem, b->elem, what) : a->elem == b->elem ? a->elem : NULL; if (e) return a->n ? dict_of(e, a->n < b->n ? a->n : b->n) : list_of(e); }
-	retry(); wrong(phrase(strchr(what, ' ') || !strcmp(what, "this") ? what : phrase("'", what, "'", NULL), " is ", called(a), phrase(" and cannot also be ", called(b), NULL, NULL)), NULL);
+	retry(); wrong(phrase(strchr(what, ' ') || !strcmp(what, "this") ? what : phrase("'", upto(what), "'", NULL), " is ", called(a), phrase(" and cannot also be ", called(b), NULL, NULL)), NULL);
 }
 static struct fact *fact(name *sc, name *v) { struct fact *f; for (f = facts; f; f = f->next) if (f->scope == sc && f->var == v) return f; f = mem(sizeof *f); f->scope = sc; f->var = v; f->next = facts; return facts = f; }
 static type *learn(struct fact *f, type *t) { type *n; if (t == &t_any || (any(t) && f->t)) return f->t; n = merge(f->t, t, f->var->s_); if (n != f->t) f->t = n, changed = 1; return n; }
@@ -292,16 +293,16 @@ static int arguments(node **v, int max, const char *f)
 /* name, function, result, arguments: i whole, f number, t text, l list, n line, ? may be missing; methods begin with the thing itself */
 static const char builtin[] =
 	"upper\0pl_upper\0tt\0lower\0pl_lower\0tt\0strip\0pl_strip\0tt\0lstrip\0pl_lstrip\0tt\0rstrip\0pl_rstrip\0tt\0find\0pl_find\0itt\0startswith\0pl_starts\0btt\0endswith\0pl_ends\0btt\0count\0pl_count\0itt\0replace\0pl_replace\0tttt\0isnumber\0pl_isnum\0bt\0isdigit\0pl_isdigit\0bt\0join\0pl_join\0ttT\0ljust\0pl_ljust\0tti\0rjust\0pl_rjust\0tti\0center\0pl_center\0tti\0\1\0"
-	"chr\0pl_chr\0ti\0ord\0pl_ord\0it\0input\0pl_input\0tt?\0read\0pl_read\0tt\0write\0pl_write\0vtt\0append\0pl_append\0vtt\0exists\0pl_exists\0bt\0run\0pl_run\0it\0output\0pl_output\0tt\0fetch\0pl_fetch\0ttt?\0time\0pl_time\0tt?\0arg\0pl_arg\0ti\0args\0pl_args\0i\0eof\0pl_eof\0b\0random\0pl_random\0iii\0"
+	"chr\0pl_chr\0ti\0ord\0pl_ord\0it\0input\0pl_input\0tt?\0read\0pl_read\0tt\0write\0pl_write\0vtt\0append\0pl_append\0vtt\0exists\0pl_exists\0bt\0run\0pl_run\0it\0output\0pl_output\0tt\0fetch\0pl_fetch\0ttt?\0start_fetch\0pl_ask\0vtt?\0fetched\0pl_fetched\0t\0time\0pl_time\0tt?\0arg\0pl_arg\0ti\0args\0pl_args\0i\0eof\0pl_eof\0b\0random\0pl_random\0iii\0"
 	"button\0pl_button\0b\0temperature\0pl_temp\0f\0temp\0pl_temp\0f\0analog\0pl_analog\0fin\0pwm\0pl_pwm\0viifn\0servo\0pl_servo\0vifn\0millis\0millis\0i\0micros\0micros\0i\0"
-	"json\0pl_json\0tttn\0serve\0pl_serve\0vin\0path\0pl_path\0t\0query\0pl_query\0tt\0reply\0pl_reply\0vtt?\0serial\0pl_serial\0vin\0send\0pl_send\0vt\0receive\0pl_receive\0t\0pulse\0pl_pulse\0iiin\0i2c_read\0pl_i2cr\0liiin\0i2c_write\0pl_i2cw\0viLn\0pixels\0pl_pixels\0viLn\0"
+	"json\0pl_json\0tttn\0serve\0pl_serve\0vin\0path\0pl_path\0t\0query\0pl_query\0tt\0reply\0pl_reply\0vtt?\0serial\0pl_serial\0vii?n\0send\0pl_send\0vt\0receive\0pl_receive\0t\0pulse\0pl_pulse\0iiin\0i2c_read\0pl_i2cr\0liiin\0i2c_write\0pl_i2cw\0viLn\0pixels\0pl_pixels\0viLn\0"
 	"sin\0sinf\0ff\0cos\0cosf\0ff\0tan\0tanf\0ff\0asin\0asinf\0ff\0acos\0acosf\0ff\0atan\0atanf\0ff\0atan2\0atan2f\0fff\0sqrt\0sqrtf\0ff\0exp\0expf\0ff\0log\0logf\0ff\0log10\0log10f\0ff\0log2\0log2f\0ff\0hypot\0hypotf\0fff\0\1\0";
 static const char *entry(const char *n, int method) { const char *p = builtin; int part = 1; for (;;) { if (*p == 1) { if (!part || method) return NULL; part = 0; p += 2; continue; } if (part == method) { if (!n) maybe(p); else if (!strcmp(p, n)) return p + strlen(p) + 1; } p += strlen(p) + 1; p += strlen(p) + 1; p += strlen(p) + 1; } }
 static type *sigtype(int c) { return c == 't' ? &t_text : c == 'i' ? &t_int : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'l' ? list_of(&t_int) : &t_void; }
 static node *builtin_call(const char *e, const char *nm, node *self)	/* after '(' */
 {
 	const char *sig = e + strlen(e) + 1, *s = sig + 1; node *v[5] = { 0 }; int n = 0, k; if (self) v[n++] = self; n += arguments(v + n, 4 - n, nm);
-	for (k = 0; *s && *s != 'n'; s++) { if (*s == '?') continue; if (k >= n) { if (s[1] == '?') { v[k++] = cast(text("", 0), &t_text); n++; continue; } wrong("too few arguments for '@'", nm); } v[k] = *s == 'i' ? whole_(v[k]) : *s == 'f' ? cast(number_(v[k]), &t_float) : *s == 't' ? text_(v[k]) : v[k]; if (*s == 'T' && !(islist(v[k]->t) && istext(known(v[k]->t)->elem))) { retry(); wrong("this needs a list of texts", NULL); } if (*s == 'L' && !(islist(v[k]->t) && isint(known(v[k]->t)->elem))) { retry(); wrong("this needs a list of whole numbers", NULL); } k++; }
+	for (k = 0; *s && *s != 'n'; s++) { if (*s == '?') continue; if (k >= n) { if (s[1] == '?') { v[k++] = *s == 'i' ? num1(0) : cast(text("", 0), &t_text); n++; continue; } wrong("too few arguments for '@'", nm); } v[k] = *s == 'i' ? whole_(v[k]) : *s == 'f' ? cast(number_(v[k]), &t_float) : *s == 't' ? text_(v[k]) : v[k]; if (*s == 'T' && !(islist(v[k]->t) && istext(known(v[k]->t)->elem))) { retry(); wrong("this needs a list of texts", NULL); } if (*s == 'L' && !(islist(v[k]->t) && isint(known(v[k]->t)->elem))) { retry(); wrong("this needs a list of whole numbers", NULL); } k++; }
 	if (k < n) wrong("too many arguments for '@'", nm); if (*s == 'n') v[k] = here(); { node *r = lib(e, sigtype(*sig), v[0], v[1], v[2], v[3]); if (*sig == 't') temps = 1; return r; }
 }
 /* ---- functions of the program ---- */
@@ -423,7 +424,7 @@ static node *special(name *nm)	/* functions that look at the type; NULL: another
 /* ---- loops over ranges, lists, texts and dictionaries: as a statement and inside of [ ] ---- */
 struct inside { node *value, *key; int dict, close; struct lex start, end; sym *h; type *t; };	/* [value for ..] */
 static struct var *counter(name *nm, type *t, struct inside *in)	/* the variable of a loop; one inside of [ ] is only known there */
-{ struct var *v; char b[80]; u32 k = 0, n; const char *s; if (!in) return var_(nm, t); for (s = nm->s_; *s && k < 60; ) b[k++] = *s++; b[k++] = '@'; for (n = in->start.p - in->start.src; n; n /= 10) b[k++] = '0' + n % 10; v = tmp_(sizeof *v); v->nm = nm; v->f = fact(scope, intern(b, k)); learn(v->f, t); v->t = known(v->f->t); v->s = hidden(v->t); v->shade = 1; v->next = vars; return vars = v; }
+{ struct var *v; char b[80]; u32 k = 0, n; const char *s; if (!in) return var_(nm, t); for (s = nm->s_; *s && k < 60; ) b[k++] = *s++; b[k++] = '@'; for (n = in->start.p - in->start.src; n; n /= 10) b[k++] = '0' + n % 10; v = tmp_(sizeof *v); v->nm = nm; v->f = fact(scope, intern(b, k)); learn(v->f, t); v->t = known(v->f->t ? v->f->t : t); v->s = hidden(v->t); v->shade = 1; v->next = vars; return vars = v; }
 static struct inside *apart(name *nm, type *t, struct inside *in, struct inside *own)	/* a loop may use a name again for something of another kind: that one is only known there */
 { type *o; if (in) return in; o = fact(scope, nm)->t; if (!o || blank(o) || blank(t) || o == t || (num_(o) && num_(t)) || (isbox(o) && isbox(t) && !o->n == !t->n)) return NULL; own->start = x; return own; }
 struct side { sym *h; type *t, *key; node *open, *first, *last; };	/* what a loop goes over */
@@ -465,7 +466,7 @@ static void loop(node ***q, struct inside *in)	/* after 'for' */
 		else { e = in ? either() : expr(); if (x.tok == '.') { next(); if (!isword("items")) oops("the ':' is missing here", NULL); next(); want('('); want(')'); items = 1; } if (nm2 && !items) oops("two names need enumerate(..), zip(.., ..) or d.items()", NULL); if (items && !nm2) oops("items() gives two: for key, value in ..", NULL); enter_(q, &s, e); if (items && !isdict(s.t)) { retry(); wrong("only dictionaries have items()", NULL); } }
 		emit(q, stm(assign(var(k), num1(0)))); y = s.t; depth_++; c = istext(y) ? truth(mk(N_DEREF, &t_uchar, binary(N_ADD, cast(var(s.h), ptr_to(&t_uchar)), var(k)), NULL)) : binary(N_LT, var(k), field(var(s.h), 0, &t_int)); if (zi) c = binary(N_LAND, c, istext(z.t) ? truth(mk(N_DEREF, &t_uchar, binary(N_ADD, cast(var(z.h), ptr_to(&t_uchar)), var(k)), NULL)) : binary(N_LT, var(k), field(var(z.h), 0, &t_int)));
 		if (isdict(y)) {
-			type *ke = y->n == 1 ? &t_text : &t_int; struct side a = s; int kn = y->n; pt = hidden(ptr_to(&t_int)); emit(&fq, stm(assign(var(pt), binary(N_ADD, field(var(s.h), 8, ptr_to(&t_int)), binary(N_MUL, var(k), num1(esize(y) / 4)))))); a.t = list_of(ke); (void)kn; lend(nm, &a, &fq, cast(var(pt), ptr_to(ke)), k, in, &after);
+			type *ke = y->n == 1 ? &t_text : y->n == 3 && !settled ? (unsure = 1, &t_any) : &t_int; struct side a = s; int kn = y->n; pt = hidden(ptr_to(&t_int)); emit(&fq, stm(assign(var(pt), binary(N_ADD, field(var(s.h), 8, ptr_to(&t_int)), binary(N_MUL, var(k), num1(esize(y) / 4)))))); a.t = list_of(ke); (void)kn; lend(nm, &a, &fq, cast(var(pt), ptr_to(ke)), k, in, &after);
 			if (nm2) { a.t = list_of(y->elem); lend(nm2, &a, &fq, cast(binary(N_ADD, var(pt), num1(1)), ptr_to(y->elem->k == T_BOOL ? &t_cell : y->elem)), k, in, &after2); }
 		} else {
 #define ELEMENT(s) (istext(s.t) ? NULL : binary(N_ADD, field(var(s.h), 8, ptr_to(s.t->elem->k == T_BOOL ? &t_cell : s.t->elem)), var(k)))
@@ -632,7 +633,7 @@ static void keepin(node ***q, node *l, node *v, struct fact *f, int deep)	/* l i
 {
 	type *t = v->t; if (f && !any(t)) learn(f, wrap(f->t, deep, norm(t))); if (changed || any(l->t) || any(t)) return;
 	bumps = 0; each(v, bump); if (bumps && !isrec(t)) { sym *h = hidden(l->t); emit(q, stm(assign(var(h), kept(fit(v, l->t, "this"))))); h->v = 2; v = var(h); }	/* it could move the elements: the value first */
-	if (l->op == N_DEREF && l->a->op == N_CALL && l->a->a->op == N_FUNC && !strcmp(l->a->a->s->nm->s_, "pl_get")) { node *c = l->a; c->a = var(libfn("pl_put", c->t)); c->s = NULL; c->b->next->next = NULL; c->v = 2; pokes++; }	/* a new key is welcome here */
+	if (l->op == N_DEREF && l->a->op == N_CALL && l->a->a->op == N_FUNC && !strcmp(l->a->a->s->nm->s_, "pl_get")) { node *c = l->a; c->a = var(libfn("pl_put", c->t)); c->s = NULL; c->b->next->next = NULL; c->v = 2; pokes++; if (v->op != N_NUM && !(v->op == N_VAR && !v->s->glob) && !isrec(t)) { sym *h = hidden(l->t); emit(q, stm(assign(var(h), kept(fit(v, l->t, "this"))))); h->v = 2; v = var(h); } }	/* a new key is welcome here, after the value */
 	emit(q, stm(into(l, v)));
 }
 static sym *more(struct inst *t, int i, type **y)	/* result i of a function, 1.. */
@@ -716,7 +717,7 @@ static void waiting(const char *s)	/* after 'every' or 'when' */
 	node *c, *b = NULL, *n; sym *g; int level = 1; name *edge; opened = s; if (scope != home || depth_) oops("'@' is only possible at the left edge", s); next(); temps = 0;
 	if (*s == 'e') { g = global(NULL, array_of(&t_int, 2)); reserve(g, 1); c = truth(lib("pl_due", &t_int, addr_of(var(g)), duration(), NULL, NULL)); }
 	else {
-		if (isword("input") && follows() == ':') next(), c = lib("pl_ready", &t_int, NULL, NULL, NULL, NULL); else if (isword("serial") && follows() == ':') next(), c = lib("pl_heard", &t_int, NULL, NULL, NULL, NULL);
+		if (isword("input") && follows() == ':') next(), c = lib("pl_ready", &t_int, NULL, NULL, NULL, NULL); else if (isword("fetched") && follows() == ':') next(), c = lib("pl_answer", &t_int, NULL, NULL, NULL, NULL); else if (isword("serial") && follows() == ':') next(), c = lib("pl_heard", &t_int, NULL, NULL, NULL, NULL);
 		else if (isword("request")) { next(); c = clean(lib("pl_request", &t_int, x.tok == ':' ? cast(text("", 0), &t_text) : text_(expr()), NULL, NULL, NULL)); }
 		else {
 			struct lex k = x; c = NULL; if (isword("pin")) { int kind = 0; node *p; next(); p = whole_(primary()); edge = x.tok == L_NAME ? x.nm : NULL; if (edge && (!strcmp(edge->s_, "falls") || !strcmp(edge->s_, "rises") || !strcmp(edge->s_, "changes"))) { kind = edge->s_[0] == 'f' ? 1 : edge->s_[0] == 'r' ? 2 : 3; next(); c = lib("pl_edge", &t_int, p, num1(kind), here(), NULL); } else x = k; }

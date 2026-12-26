@@ -1,0 +1,12 @@
+#!/bin/picolyne
+# Counts how often a button on pin 14 is pressed. The chip remembers each edge, so none is missed.
+pin 14 pullup
+count = 0
+
+when pin 14 falls:
+    count += 1
+    print "pressed {count} times"
+
+when button:
+    print "again from 0"
+    count = 0

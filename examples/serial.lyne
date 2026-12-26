@@ -1,0 +1,6 @@
+#!/bin/picolyne
+# What comes in on the serial port (pin 1) is shown, what is typed goes out on pin 0.
+serial(9600)
+
+when serial: print "< " + receive()
+when input: send input() + "\n"

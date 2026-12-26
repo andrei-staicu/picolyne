@@ -1,0 +1,18 @@
+#!/bin/picolyne
+# A page with the temperature and a switch for the light. Open http://ADDRESS:8080 (ADDRESS: see `wifi`).
+page = """<title>Pico</title><meta name=viewport content="width=device-width">
+<h1>TEMP C</h1><p><a href="/on">light on</a> <a href="/off">light off</a>"""
+visits = 0
+
+def show():
+    visits += 1
+    reply page.replace("TEMP", "{temp():.1f}")
+
+when request "/": show()
+when request "/on":
+    led on
+    show()
+when request "/off":
+    led off
+    show()
+when request "/json": reply '{"temp": {temp():.1f}, "visits": {visits}}'

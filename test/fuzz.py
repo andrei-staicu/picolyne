@@ -21,7 +21,7 @@ class G:
         if r < .90: return '%s.find(%s)' % (s.t(v, d - 1), s.t(v, d - 1))
         if r < .94: return 'abs(%s)' % s.i(v, d - 1)
         if r < .955: D = s.of(v, 'd'); return s.pick(['%s.get(%s, %s)' % (s.pick(D), s.t(v, d - 1), s.i(v, d - 1)), 'len(%s)' % s.pick(D), 'sum(%s.values()) % 9973'.replace('%s', s.pick(D))]) if D else s.i(v, d - 1)
-        if r < .965: G = s.of(v, 'g'); return s.pick(['len(%s)', 'sum(%s[0])', '%s[-1][0]', 'len(%s[0])']) % s.pick(G) if G else 'sum([x * %s for x in %s if x > %s])' % (s.pick('235'), s.l(v, 0), s.pick(['0', '-5', '20']))
+        if r < .965: G = s.of(v, 'g'); return s.pick(['len(%s)', 'sum(%s[0])', '%s[-1][0]', 'len(%s[0])']) % s.pick(G) if G else 'sum([x * %s for x in %s if x > %s]) %% 9973' % (s.pick('235'), s.l(v, 0), s.pick(['0', '-5', '20']))
         if r < .97: return 'int(%s / %s * 4)' % (s.i(v, d - 2), s.pick(['2', '4', '-2']))
         return 'int(str(%s))' % s.i(v, d - 1)
     def t(s, v, d):

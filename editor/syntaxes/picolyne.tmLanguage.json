@@ -1,0 +1,28 @@
+{
+  "name": "PicoLyne",
+  "scopeName": "source.picolyne",
+  "patterns": [{ "include": "#all" }],
+  "repository": {
+    "all": { "patterns": [{ "include": "#comment" }, { "include": "#text" }, { "include": "#definition" }, { "include": "#words" }, { "include": "#numbers" }, { "include": "#signs" }] },
+    "comment": { "name": "comment.line.number-sign.picolyne", "match": "#.*$" },
+    "text": { "patterns": [
+      { "name": "string.quoted.triple.picolyne", "begin": "f?\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
+      { "name": "string.quoted.double.picolyne", "begin": "f?\"", "end": "\"|$", "patterns": [{ "include": "#inside" }] },
+      { "name": "string.quoted.single.picolyne", "begin": "f?'", "end": "'|$", "patterns": [{ "include": "#inside" }] }] },
+    "inside": { "patterns": [
+      { "name": "constant.character.escape.picolyne", "match": "\\\\(x[0-9A-Fa-f]{1,2}|.)|\\{\\{|\\}\\}" },
+      { "name": "meta.interpolation.picolyne", "begin": "\\{(?=[^{}\"\\\\\\s:])", "end": "\\}", "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.picolyne" } }, "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.picolyne" } }, "patterns": [{ "name": "constant.other.format.picolyne", "match": ":[^{}'\"\\[\\]]*(?=\\})" }, { "include": "#all" }] }] },
+    "definition": { "patterns": [
+      { "match": "^\\s*(def)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.function.picolyne" }, "2": { "name": "entity.name.function.picolyne" } } },
+      { "match": "^\\s*(record)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.class.picolyne" }, "2": { "name": "entity.name.type.picolyne" } } }] },
+    "words": { "patterns": [
+      { "name": "keyword.control.picolyne", "match": "\\b(if|elif|else|for|in|while|forever|repeat|break|continue|return|pass|stop|wait|every|when|try|except|raise|import|from|as|global|del)\\b" },
+      { "name": "keyword.operator.logical.picolyne", "match": "\\b(and|or|not)\\b" },
+      { "name": "constant.language.picolyne", "match": "\\b(true|false|True|False|pi)\\b" },
+      { "name": "support.function.hardware.picolyne", "match": "\\b(pin|led|button|analog|pwm|servo|temp|temperature|pixels|pulse|serial|send|receive|i2c_read|i2c_write|serve|request|reply|path|query|fetch|json|on|off|toggle|pullup|pulldown|rises|falls|changes|ms|min|input)\\b" },
+      { "name": "support.function.picolyne", "match": "\\b(print|len|int|float|str|bool|abs|max|sum|any|all|round|floor|ceil|sorted|reversed|list|range|enumerate|zip|hex|bin|chr|ord|random|sqrt|sin|cos|tan|asin|acos|atan|atan2|exp|log|log2|log10|hypot|millis|micros|time|read|write|append|exists|run|output|arg|args|eof)(?=\\s*\\(|\\s)" },
+      { "match": "\\b([A-Za-z_]\\w*)(?=\\()", "captures": { "1": { "name": "entity.name.function.call.picolyne" } } }] },
+    "numbers": { "name": "constant.numeric.picolyne", "match": "\\b(0[xX][0-9A-Fa-f_]+|0[bB][01_]+|\\d[\\d_]*(\\.\\d+)?([eE]-?\\d+)?)\\b|\\.\\d+" },
+    "signs": { "name": "keyword.operator.picolyne", "match": "\\*\\*|//|<<|>>|[-+*/%&|^]=?|[<>=!]=?|~" }
+  }
+}

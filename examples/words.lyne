@@ -1,0 +1,22 @@
+#!/bin/picolyne
+# The words of a file that are there most often:  words.lyne FILE
+if args() < 1:
+    print "usage: words.lyne FILE"
+    stop 1
+
+count = {}
+try:
+    text = read(arg(1)).lower()
+except e:
+    print e
+    stop 1
+for w in text.split():
+    count[w] = count.get(w, 0) + 1
+
+record Word:
+    text = ""
+    times = 0
+
+list_ = [Word(w, n) for w, n in count.items()]
+list_.sort(key=times, reverse=true)
+for w in list_[:10]: print "{w.times:5}  {w.text}"

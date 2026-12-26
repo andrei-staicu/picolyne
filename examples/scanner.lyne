@@ -1,0 +1,10 @@
+#!/bin/picolyne
+# Which I2C sensors are there? SDA is pin 4, SCL is pin 5.
+found = []
+for a in range(8, 0x78):
+    try:
+        i2c_read(a, 0, 1)
+        found.append(hex(a))
+    except:
+        pass
+print ", ".join(found) if found else "nothing answers"

@@ -1,0 +1,16 @@
+#!/bin/picolyne
+# The weather from the internet every ten minutes, without stopping the light. Needs Wi-Fi (`wifi join`).
+place = "latitude=44.43&longitude=26.10"
+
+def ask(): start_fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,wind_speed_10m&" + place)
+
+ask()
+every 10 min: ask()
+every 500 ms: led toggle
+
+when fetched:
+    answer = fetched()
+    try:
+        print time("%H:%M"), json(answer, "current.temperature_2m"), "C, wind", json(answer, "current.wind_speed_10m"), "km/h"
+    except:
+        print "no answer"
