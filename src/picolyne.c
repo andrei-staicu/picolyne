@@ -796,7 +796,7 @@ static struct mod *module(name *n)	/* n.lyne beside the program, or in one of th
 	static const char *const places[] = { "", "/usr/local/lib/lyne/", "/usr/share/lyne/" }; struct mod *m; char p[200]; int i; u32 k, l; char *b = NULL; const char *s; for (m = mods; m; m = m->next) if (m->nm == n) return m;
 	for (i = 0; i < 3 && !b; i++) { k = 0; if (!i) { for (l = 0, s = first_file; *s; s++) if (*s == '/') l = s - first_file + 1; if (l > 120) l = 0; memcpy(p, first_file, l); k = l; } else for (s = places[i]; *s; ) p[k++] = *s++; for (s = n->s_; *s && k < 190; ) p[k++] = *s++; memcpy(p + k, ".lyne", 6); b = whole(p, &l, NULL); }
 	if (!b) { on_error = NULL; oops(among(" time machine math random sys os network socket json re utime ujson urequests requests uasyncio asyncio rp2 neopixel ", n->s_) ? "there is no module '@' and none is needed: wait, pin, random, sin, json, fetch .. are part of the language" : "there is no file @.lyne beside this program or in /usr/local/lib/lyne", n->s_); }
-	brief_ = 0; m = mem(sizeof *m); m->nm = n; s = p; { char *f = mem(strlen(p) + 1); memcpy(f, p, strlen(p) + 1); m->file = f; } m->src = b; m->end = b + l; m->next = mods; mods = m; brief_ = 1; return m;
+	brief_ = 0; m = mem(sizeof *m); m->nm = n; m->ran = -1; s = p; { char *f = mem(strlen(p) + 1); memcpy(f, p, strlen(p) + 1); m->file = f; } m->src = b; m->end = b + l; m->next = mods; mods = m; brief_ = 1; return m;
 }
 static void over(void) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); if (x.tok == L_IN) { int d = 0; do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); } }	/* a line and what belongs to it */
 static void using(void)	/* import a, import a as b, from a import b, c */
