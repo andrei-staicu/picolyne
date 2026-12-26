@@ -1,6 +1,6 @@
 [163, 164, 165, 166] 16
 nothing answers at I2C address 0x23
-heard: hELLO BOARD
+heard: HELLO BOARD
 heard: SECOND LINE
 true true true 2
 true

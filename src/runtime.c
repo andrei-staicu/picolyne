@@ -177,11 +177,12 @@ char *pl_output(const char *c) { char *p, t[24]; u32 n; snprintf32(t, 24, "/tmp/
 static char *quote(const char *t) { return pl_cat(pl_cat("'", pl_replace(t, "'", "'\\''")), "'"); }
 static char *sent(const char *c, int *st) { char *p, t[24]; snprintf32(t, 24, "/tmp/.pl%d", getpid()); *st = pl_run(pl_cat(pl_cat(c, " >"), t)); p = pl_read(t); unlink(t); return p; }
 char *pl_fetch(const char *u, const char *body) { int st; char *c = pl_cat("curl -sfL ", quote(u)), *p; if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); p = sent(c, &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
-/* in the background: the answers come one after the other, each in a file that gets its name when it is complete */
-static char *slot(int k) { return pl_fmt("/tmp/.pf%d.%d", getpid(), k); }
-void pl_ask(const char *u, const char *body) { char *f = slot(++S->asked), *c = pl_cat("{ curl -sfL ", quote(u)); if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); pl_run(pl_fmt("%s > %st || : > %st; mv %st %s; } &", c, f, f, f, f)); }
-int pl_answer(void) { return S->got < S->asked && pl_exists(slot(S->got + 1)); }
-char *pl_fetched(void) { char *f, *p; if (S->got >= S->asked) return room_(0); f = slot(S->got + 1); while (!pl_exists(f)) usleep(20000); p = pl_read(f); unlink(f); S->got++; return p; }
+/* in the background, one after the other; the answer is in a file that gets its name when it is complete */
+static char *slot(void) { return pl_fmt("/tmp/.pf%d", getpid()); }
+static void onward(void) { if (S->busy || !S->queue || !S->queue->n) return; pl_run(((char **)S->queue->p)[0]); pl_del(S->queue, 0, 0); S->busy = 1; }
+void pl_ask(const char *u, const char *body) { char *f = slot(), *c = pl_cat("{ curl -sfL ", quote(u)); if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); if (!S->queue) S->queue = list_(4 << 8 | L_TEXT, 1); pl_addt(S->queue, pl_fmt("%s > %st || : > %st; mv %st %s; } &", c, f, f, f, f)); onward(); }
+int pl_answer(void) { return S->busy && pl_exists(slot()); }
+char *pl_fetched(void) { char *p; if (!S->busy) return room_(0); while (!pl_exists(slot())) usleep(20000); p = pl_read(slot()); unlink(slot()); S->busy = 0; onward(); return p; }
 char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quote(pl_cat("+", f))) : "date '+%H:%M:%S'"); }
 char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
