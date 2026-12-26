@@ -15,8 +15,8 @@ struct var { struct var *next; name *nm, *mod; sym *s; type *t; struct fact *f; 
 struct def { struct def *next; name *nm, *mod; int np, line; name *par[8]; struct lex dflt[8], body, value; u8 simple, busy; }; static struct def *defs;	/* simple: only 'return value' */
 struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; int line; type *ret; struct fact *rf; int done, nres; u8 pokes, fails; }; static struct inst *insts;	/* more: the second result and so on */
 struct rec { struct rec *next; name *nm, *mod; type *t; sym *zero; }; static struct rec *recs;
-struct mod { struct mod *next; name *nm; const char *file, *src, *end; int ran; }; static struct mod *mods; struct use { struct use *next; name *mod, *nm, *what; struct mod *m; }; static struct use *uses_;	/* nm in mod is what in m, or all of m */
-static struct var *globals, *vars; static struct inst *cur, *multi; static node *multin; static int needout; static name *scope, *home, *n_main, *n_ret; static int repl, temps, tries, looptries; static sym *ret;
+struct mod { struct mod *next; name *nm; const char *file, *src, *end; int ran, done; }; static struct mod *mods; struct use { struct use *next; name *mod, *nm, *what; struct mod *m; }; static struct use *uses_;	/* nm in mod is what in m, or all of m */
+static struct var *globals, *vars; static struct inst *cur, *multi; static node *multin; static int needout; static name *scope, *home, *n_main, *n_ret; static int temps, tries, looptries; static sym *ret;
 static node *events, **eq; static int nwhen, nevent; static struct site { struct site *next; node *n; } *sites;	/* the places where a function returns */
 static int pokes, fails;	/* lists, or texts of others, are changed in the function that is being read; something in it can go wrong */
 static struct { struct fact *f; int deep; } owner;	/* whose variable the last expression was, and how many [ ] below it */
@@ -188,9 +188,16 @@ static node *into(node *l, node *v)	/* l is an element, a field or a record: get
 	pokes++; a = once(addr_of(l), &f); l = deref(a); l->t = t; return both_(f, assign(l, lib(istext(t) ? "pl_own" : "pl_lown", t, l, mine(v), NULL, NULL)));
 }
 /* ---- variables ---- */
+static struct kept { struct kept *next; name *mod, *nm; type *t, *want; int off; } *kepts; static int krest = 4;	/* when one types at it: the variables that are there, and how much of their room is used */
+static sym *settle(name *m, name *n, type *t)	/* the place of a variable of the main part */
+{
+	struct kept *k; sym *s = global(NULL, t); if (!talk_) { reserve(s, 1); return s; }
+	for (k = kepts; k && (k->mod != m || k->nm != n); k = k->next) ; if (!k) { k = mem(sizeof *k); k->mod = m; k->nm = n; k->next = kepts; kepts = k; if (krest + (t->size + 3 & ~3u) > keep_) wrong("there is no room for more variables", NULL); k->off = krest; krest += t->size + 3 & ~3u; }
+	k->want = t; s->def = 1; s->off = k->off; return s;
+}
 static struct var *look(struct var *v, name *n) { for (; v; v = v->next) if (v->nm == n) return v; return NULL; } static struct var *lookin(name *m, name *n) { struct var *v; for (v = globals; v; v = v->next) if (v->nm == n && v->mod == m) return v; return NULL; }
 static struct var *shared_(name *m, name *n)	/* a variable of the main part of a file, for its functions and for others */
-{ struct fact *f = fact(m, n); struct var *v; if (!f->t) return NULL; if (!f->shared) f->shared = 1, changed = 1; if (!(v = lookin(m, n))) { brief_ = 0; v = mem(sizeof *v); v->nm = n; v->mod = m; v->f = f; v->t = known(f->t); v->s = global(NULL, v->t); reserve(v->s, 1); v->next = globals; globals = v; brief_ = 1; } return v; }
+{ struct fact *f = fact(m, n); struct var *v; if (!f->t) return NULL; if (!f->shared) f->shared = 1, changed = 1; if (!(v = lookin(m, n))) { brief_ = 0; v = mem(sizeof *v); v->nm = n; v->mod = m; v->f = f; v->t = known(f->t); v->s = settle(v->mod, n, v->t); v->next = globals; globals = v; brief_ = 1; } return v; }
 static struct var *bind(name *n) { struct var *v = shared_(home, n), *w; if (!v) return NULL; w = tmp_(sizeof *w); *w = *v; w->next = vars; vars = w; return w; }	/* a function works with a variable of the main program from here on */
 static struct use *used(name *n);
 static struct var *var_(name *n, type *t)	/* t: gets a value of this type; without: is read */
@@ -203,8 +210,8 @@ static struct var *var_(name *n, type *t)	/* t: gets a value of this type; witho
 	if (!v) {
 		struct use *u; if (t && sc == home && (u = used(n))) wrong(u->what ? "'@' belongs to another file: change it as file.name" : "'@' is an imported file here", n->s_);
 		f = fact(sc, n); if (!t && !f->t) return NULL;
-		if (sc == home) brief_ = 0; v = sc == home ? mem(sizeof *v) : tmp_(sizeof *v); v->nm = n; v->mod = home; v->f = f; if (t) learn(f, t); v->t = f->t ? known(f->t) : known(t); if (sc == home && f->shared) list = &globals; v->next = *list; *list = v;
-		if (sc == home && f->shared) { v->s = global(NULL, v->t); reserve(v->s, 1); } else v->s = hidden(v->t);
+		if (talk_ && sc == home && !f->shared) f->shared = 1; if (sc == home) brief_ = 0; v = sc == home ? mem(sizeof *v) : tmp_(sizeof *v); v->nm = n; v->mod = home; v->f = f; if (t) learn(f, t); v->t = f->t ? known(f->t) : known(t); if (sc == home && f->shared) list = &globals; v->next = *list; *list = v;
+		if (sc == home && f->shared) { v->s = settle(v->mod, n, v->t); } else v->s = hidden(v->t);
 		brief_ = 1;
 	} else if (t && !v->alias) learn(v->f, t);
 	return v;
@@ -655,7 +662,7 @@ static struct mod *module(name *n); static void toplevel(node ***q);
 static void import_(node ***q)
 {
 	int from = isword("from"); struct mod *m; name *n; next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next(); while (x.tok != L_NL && x.tok != L_EOF && !(!from && x.tok == ',')) next(); if (scope != home || depth_) oops("import is only possible at the left edge", NULL);
-	if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; }
+	if (!m->ran && m->done) m->ran = 1; if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; }
 	if (x.tok == ',') oops("one import for each line", NULL);
 }
 static void simple(node ***q)
@@ -693,7 +700,8 @@ static void simple(node ***q)
 		if (x.tok == L_SET) {
 			int op = x.op; node *f = NULL, *a; if (l->op != N_VAR && l->op != N_DEREF) oops("this cannot be given a value", NULL); next(); v = expr(); single(v); spot = sp; if (any(l->t) || any(v->t)) { if (op == N_ADD && isbox(l->t) && of && !blank(v->t)) learn(of, wrap(of->t, deep, v->t)); return; } if (op == N_ADD && islist(l->t)) { if (of) learn(of, wrap(of->t, deep, norm(v->t))); if (!changed) emit(q, stm(lib("pl_extend", l->t, l, fit(v, l->t, "the list"), NULL, NULL))); return; }
 			bumps = 0; each(v, bump); if (bumps) { sym *h = hidden(known(norm(v->t))); emit(q, stm(assign(var(h), kept(cast(v, h->t))))); h->v = 2; v = var(h); } a = once(addr_of(l), &f); if (f) emit(q, stm(f)); { type *lt = l->t; l = deref(a); l->t = lt; } keepin(q, l, operate(op, l, v), of, deep); return; }
-		if (l->op != N_CALL && !(l->op == N_CAST && l->t->k == T_VOID) && l->op != N_NUM && l->op != N_COMMA && l->op != N_CAST && l->op != N_STM && !(l->op == N_DEREF && isrec(l->t)) && l->t != &t_any) { retry(); if (repl) { x = begin; print_(q); return; } wrong(x.tok == L_NAME || x.tok == L_TEXT || x.tok == L_INT ? "this is not a statement: is a '(' or ',' missing?" : "this line does nothing with its value", NULL); } if (isrec(l->t)) l = l->op == N_DEREF ? at(l) : l; emit(q, stm(l)); }
+		if (talk_ && !cur && l->t->k != T_VOID && l->t != &t_any && scope == home) { x = begin; print_(q); return; }
+		if (l->op != N_CALL && !(l->op == N_CAST && l->t->k == T_VOID) && l->op != N_NUM && l->op != N_COMMA && l->op != N_CAST && l->op != N_STM && !(l->op == N_DEREF && isrec(l->t)) && l->t != &t_any) { retry(); wrong(x.tok == L_NAME || x.tok == L_TEXT || x.tok == L_INT ? "this is not a statement: is a '(' or ',' missing?" : "this line does nothing with its value", NULL); } if (isrec(l->t)) l = l->op == N_DEREF ? at(l) : l; emit(q, stm(l)); }
 }
 static void event(node *n) { emit(&eq, n); nevent++; }
 static void waiting(const char *s)	/* after 'every' or 'when' */
@@ -791,18 +799,62 @@ static void toplevel(node ***q)
 	struct var *v; next(); while (x.tok != L_EOF) { if (isword("def") || (isword("record") && follows() != '=')) over(); else if (x.tok == L_NL) next(); else line(q); }
 	for (v = vars; v; v = v->next) { if (v->s->glob || v->alias || v->lent) continue; if (isrec(v->t)) { int i; for (i = 0; i < 32; i++) if (v->t->n >> i & 1) { node *m = var(v->s); m->t = &t_int; m->v = 4 * i; m->s->taken = 1; emit(&beginq, stm(assign(m, num1(0)))); } } else emit(&beginq, stm(assign(var(v->s), number(0, v->t)))); }
 }
-void pico_file(const char *path)
+static void look_at(const char *b, u32 n, const char *path)	/* until everything is known about the program; then it is written */
 {
-	u32 n; char *b = whole(path, &n, NULL); int pass; node *first, **q; sym *m; if (!b) { file_ = NULL; die("cannot open @", path); }
-	facts = NULL; dicts = NULL; mods = NULL; settled = changed = 0; brief_ = 1; first_file = path; n_main = intern("main", 4); n_ret = intern("result", 6); { static sym lm[2]; lm[0].off = 0; lhead.m = lm; } heads_ = 1;
+	int pass; node *first, **q; sym *m; settled = changed = 0; brief_ = 1; first_file = path; heads_ = 1;
 	for (pass = 0; pass < 40; pass++) {
 		struct mod *o; on_error = NULL; start_again(); settled = pass && !changed; if (__builtin_setjmp(again)) continue; changed = unsure = 0; on_error = retry;
-		memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; defs = NULL; insts = NULL; recs = NULL; uses_ = NULL; for (o = mods; o; o = o->next) o->ran = -1; globals = vars = NULL; cur = multi = NULL; scope = home = n_main; ret = NULL; events = NULL; eq = &events; nwhen = nevent = nuser = depth_ = trying = tries = looptries = pokes = fails = nest = 0; sites = NULL; spot = opened = NULL; begin_ = NULL; beginq = &begin_; begin_function(); first = NULL; q = &first;
+		memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; defs = NULL; insts = NULL; recs = NULL; uses_ = NULL; for (o = mods; o; o = o->next) o->ran = -1; globals = vars = NULL; cur = multi = NULL; scope = home = n_main; ret = NULL; events = NULL; eq = &events; nwhen = nevent = nuser = depth_ = tries = looptries = pokes = fails = nest = 0; trying = talk_; sites = NULL; spot = opened = NULL; begin_ = NULL; beginq = &begin_; begin_function(); first = NULL; q = &first;
 		skim(); memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; toplevel(&q); trying_ = trying;
 		if (nevent) { node *l; emit(&eq, stm(lib("pl_rest", &t_void, num1(nwhen), NULL, NULL, NULL))); depth_ = 1; l = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, events, NULL), NULL); emit(&q, l); }
 		if (changed || unsure) continue;
-		{ node *z = mk(S_RET, NULL, num1(0), NULL); z->v = 1; emit(&q, z); emit(&beginq, first); brief_ = 0; m = declare(n_main, func_of(&t_int), K_FUNC); m->glob = 1; m->def = 0; function(m, NULL, begin_); }
+		{ node *z = mk(S_RET, NULL, num1(0), NULL); z->v = 1; emit(&q, z); emit(&beginq, first); brief_ = 0; m = tmp_(sizeof *m); m->nm = n_main; m->t = func_of(&t_int); m->kind = K_FUNC; m->glob = 1; n_main->s = m; if (!talk_) { sym *k = mem(sizeof *k); *k = *m; n_main->s = m = k; } function(m, NULL, begin_); }
 		on_error = NULL; return;
 	}
 	on_error = NULL; die("the kinds of the variables in this program cannot be found out", NULL);
+}
+static void names_first(void) { static sym lm[2]; lhead.m = lm; n_main = intern("main", 4); n_ret = intern("result", 6); }
+void pico_file(const char *path) { u32 n; char *b = whole(path, &n, NULL); if (!b) { file_ = NULL; die("cannot open @", path); } facts = NULL; dicts = NULL; mods = NULL; names_first(); look_at(b, n, path); }
+/* ---- typing at it: every line is a program of its own, with the functions and variables of the ones before ---- */
+static char *told; static u32 ntold, rtold;	/* the functions, records and imports so far */
+static void tell(const char *s, u32 n) { if (ntold + n + 1 > rtold) { char *b; rtold = (ntold + n + 4096) & ~4095; b = mem(rtold); memcpy(b, told, ntold); told = b; } memcpy(told + ntold, s, n); ntold += n; }
+static u32 piece(const char *s, const char *e) { const char *p = s; do { while (p < e && *p != '\n') p++; if (p < e) p++; } while (p < e && (*p == ' ' || *p == '\t' || *p == '\n')); return p - s; }	/* a line and what stands under it */
+static int belongs(const char *s) { return !strncmp(s, "def ", 4) || !strncmp(s, "record ", 7) || !strncmp(s, "import ", 7) || !strncmp(s, "from ", 5); }
+static void untell(const char *s)	/* a new function takes the place of the one with its name */
+{ u32 l = *s == 'd' ? 4 : 7, i, k; while (letter(s[l]) || digit(s[l])) l++; for (i = 0; i < ntold; i += k) { k = piece(told + i, told + ntold); if (!strncmp(told + i, s, l) && !letter(told[i + l]) && !digit(told[i + l])) { memmove(told + i, told + i + k, ntold - i - k); ntold -= k; return; } } }
+static void *stay[5]; static void back_to(void) { __builtin_longjmp(stay, 1); }
+static void widen(struct kept *k)	/* whole numbers become fractions where they are */
+{ u32 *w = (u32 *)(data_ + k->off); type *a = k->t, *b = k->want; union { float f; u32 u; } v; if (a && a->k == T_INT && b->k == T_FLOAT) v.f = (int)*w, *w = v.u; else if (a && isbox(a) && !a->n && isint(a->elem) && b->elem && b->elem->k == T_FLOAT && *w) { u32 *l = (u32 *)*w, i; for (i = 0; i < l[0]; i++) v.f = ((int *)l[2])[i], ((u32 *)l[2])[i] = v.u; l[-1] = what(b); } else if (a && isbox(b) && *w && owns(a) != owns(b)) ((u32 *)*w)[3] = owns(b), ((u32 *)*w)[-1] = what(b); }
+static const char help_[] = "led on   led off   pin 15 on   pin 14   wait 1 s   temp()   analog(26)   millis()\nx = 5   x * 2   \"x is {x}\"   l = [1, 2, 3]   sum(l)   d = {\"a\": 1}\nfor i in range(3): print i        a block ends with an empty line:\ndef area(w, h=1):\n    return w * h\nevery 1 s: led toggle             Ctrl-C ends it\n";
+static u32 key_(void) { u8 c; flush(); return sys(NR_read, 0, &c, 1) == 1 ? c : 256; }
+static int ask(char *b, u32 max, const char *prompt)	/* a line, with the arrows and the lines before; -1: the end */
+{
+	static char *hist; static u32 nh; u32 t[15], raw[15], n = 0, cur = 0, c, h, i; int tty = sys(NR_ioctl, 0, 0x5401, t) >= 0; if (!tty) { while ((c = key_()) < 256 && c != '\n') if (n < max - 1) b[n++] = c; b[n] = 0; return c == 256 && !n ? -1 : (int)n; }
+	if (!hist) hist = mem(1024); h = nh; memcpy(raw, t, 60); raw[0] &= ~0x500; raw[3] &= ~0xb; ((u8 *)raw)[17 + 6] = 1; ((u8 *)raw)[17 + 5] = 0; sys(NR_ioctl, 0, 0x5402, raw); ps(prompt);
+	for (;;) {
+		c = key_(); if (c == 256 || (c == 4 && !n)) { n = -1u; break; } if (c == 13 || c == 10) break; if (c == 3) { ps("^C"); n = 0; break; }
+		if (c == 27) { c = key_(); if (c == '[' || c == 'O') c = key_() + 256; if (c >= 256 + '0' && c <= 256 + '9') { i = c; key_(); c = i == 256 + '3' ? 4 : 0; } }
+		if ((c == 8 || c == 127) && cur) { memmove(b + cur - 1, b + cur, n - cur); cur--; n--; } else if (c == 4 && cur < n) { memmove(b + cur, b + cur + 1, n - cur - 1); n--; } else if (c == 256 + 'D') cur -= cur > 0; else if (c == 256 + 'C') cur += cur < n; else if (c == 1 || c == 256 + 'H') cur = 0; else if (c == 5 || c == 256 + 'F') cur = n; else if (c == 21) n = cur = 0;
+		else if (c == 256 + 'A' && h) { for (h--; h && hist[h - 1]; h--) ; for (n = 0; hist[h + n] && n < max - 1; n++) b[n] = hist[h + n]; cur = n; } else if (c == 256 + 'B' && h < nh) { while (hist[h]) h++; h++; for (n = 0; h < nh && hist[h + n] && n < max - 1; n++) b[n] = hist[h + n]; cur = n; }
+		else { u32 k = c == 9 ? 4 : c >= 32 && c < 256 ? 1 : 0; if (!k || n + k >= max) continue; memmove(b + cur + k, b + cur, n - cur); while (k--) b[cur++] = c == 9 ? ' ' : c, n++; if (cur == n && c != 9) { pc(c); continue; } }
+		pc('\r'); ps(prompt); for (i = 0; i < n; i++) pc(b[i]); ps("\033[K"); if (n > cur) pf("\033[%dD", n - cur);
+	}
+	sys(NR_ioctl, 0, 0x5402, t); pc('\n'); flush(); if (n == -1u) return -1; b[n] = 0; if (n) { if (nh + n + 1 > 1024) nh = 0; if (n < 1000) memcpy(hist + nh, b, n + 1), nh += n + 1; } return n;
+}
+static void run_piece(char *s, u32 n)
+{
+	struct fact *f, *g; struct kept *k; struct rec *r; char *b; u32 old = ntold; for (f = facts, facts = NULL; f; f = g) { int stays = 0; g = f->next; for (k = kepts; k; k = k->next) if (k->nm == f->var && k->mod == f->scope && k->t) { f->t = k->t; f->set = f->left = f->used = 0; f->shared = 1; stays = 1; } for (r = recs; r; r = r->next) if (r->nm == f->scope) stays = 1; if (stays) f->next = facts, facts = f; }
+	for (k = kepts; k; k = k->next) k->want = k->t; if (belongs(s)) { if (*s != 'i' && *s != 'f') untell(s); old = ntold; tell(s, n); n = 0; } b = mem(ntold + n + 1); memcpy(b, told, ntold); memcpy(b + ntold, s, n); n += ntold; file_ = "";
+	if (__builtin_setjmp(stay)) { ntold = old; return; } on_die = back_to; look_at(b, n, ""); on_die = NULL; for (k = kepts; k; k = k->next) if (k->want) { if (k->t != k->want) widen(k); k->t = k->want; } { struct mod *m; for (m = mods; m; m = m->next) if (m->ran > 0) m->done = 1; } perform(n_main->s);
+}
+void talk(void)
+{
+	char *b = mem(4096); u32 n = 0; int open = 0; talk_ = 1; keep_ = 2048; names_first(); facts = NULL; data_room(keep_, 4); memset(data_, 0, keep_); { u32 sa[5] = { 1 }; sys(NR_sigaction, 2, sa, 0, 8); }
+	if (sys(NR_ioctl, 0, 0x5401, scratch) >= 0) ps("PicoLyne. Type a line and see what it does: 2 + 3   led on   print temp()   help\nstop or Ctrl-D ends it.\n");
+	for (;;) {
+		int l = ask(b + n, 4000 - n, open || n ? "... " : ">>> "); char *p = b + n; int c; if (l < 0) break; if (l == 0 && !n) continue; if (!n && !strncmp(p, "help", 5)) { ps(help_); continue; } b[n + l] = '\n'; n += l + 1; b[n] = 0;
+		{ int d = 0; char q = 0; for (p = b; *p; p++) { if (q) { if (*p == '\\' && p[1]) p++; else if (*p == q || *p == '\n') q = 0; } else if (*p == '"' || *p == '\'') q = *p; else if (*p == '#') { while (p[1] && p[1] != '\n') p++; } else if (strchr("([{", *p)) d++; else if (strchr(")]}", *p)) d--; } for (c = 0, p = b + n - 1; p > b && (p[-1] == ' '); p--) ; if (p > b && p[-1] == ':') open = 1; if (d > 0 && l) continue; if (open && l && n < 3900) continue; }
+		open = 0; (void)c; run_piece(b, n); n = 0;
+	}
+	pc('\n'); flush();
 }

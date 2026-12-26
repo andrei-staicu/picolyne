@@ -155,6 +155,11 @@ void pl_zero(int line) { pl_stop("division by zero", line); }
 /* try */
 void *pl_try(void) { S->catch++; return S->temps; } void pl_tried(void) { S->catch--; } void pl_raise(const char *m, int line) { pl_stop(T0(m), line); }
 char *pl_caught(void *m) { char *w = S->why, *t; S->failed = 0; S->catch--; S->why = NULL; pl_release(m); t = bring(T0(w), pl_len(w)); free(w); return t; }
+/* for the compiler, when one types at it */
+static void began(void)	/* the state of the library at the beginning */
+{ S->f[1].fd = 1; S->f[2].fd = 2; S->f[1].wr = S->f[2].wr = 1; S->f[1].buf = S->out; S->f[1].size = 192; S->f[2].buf = S->out + 192; S->f[2].size = 64; S->f[1].line = isatty(1); S->f[2].line = 2; S->seed = 1; }
+void pl_begin(char **env) { S->env = env; began(); } void pl_break(int s) { (void)s; S->failed = 1; S->line_ = 0; }
+int pl_after(void) { int r = S->failed; pl_release(NULL); fflush(&S->f[1]); if (r) { fputs_err(S->why ? "error: " : "stopped"); fputs_err(T0(S->why)); fputs_err("\n"); free(S->why); S->why = NULL; } S->failed = S->catch = 0; if (S->web) close(S->web - 1), S->web = 0; return r; }
 /* numbers */
 float fmodf(float, float);
 int pl_ipow(int a, int n) { int r = 1; if (n < 0) return a == 1 ? 1 : a == -1 ? n & 1 ? -1 : 1 : 0; for (; n; n >>= 1, a *= a) if (n & 1) r *= a; return r; }

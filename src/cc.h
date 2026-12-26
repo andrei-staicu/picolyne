@@ -24,6 +24,8 @@ void function(sym *f, sym *params, node *body); void reserve(sym *s, int zero); 
 void each(node *n, void (*f)(node *n, int before));	/* n and all below it, before and after what is below */
 sym *locals_(void); void begin_function(void);
 extern int heads_, trying_;	/* functions work with lists; errors are caught: calls with 256 in v can fail */
+/* typing at it: what is written is made in memory and called at once; variables stay below keep_ in the data */
+extern int talk_; extern u32 keep_; extern void (*on_die)(void); int perform(sym *m); void talk(void);
 extern const char *spot_, *from_;	/* where in the text an error is, and where the text begins */
 void start_again(void); extern void (*on_error)(void); sym *swap_locals(sym *s); float number_text(const char *p, const char *e);
 void c_file(const char *path), pico_file(const char *path); void c_define(const char *s);

@@ -4,10 +4,11 @@
 #include "cc.h"
 type t_void = { T_VOID, .size = 1, .align = 1 }, t_bool = { T_BOOL, 1, .size = 1, .align = 1 }, t_char = { T_CHAR, 1, .size = 1, .align = 1 }, t_uchar = { T_CHAR, 1, .size = 1, .align = 1 }, t_schar = { T_CHAR, 0, .size = 1, .align = 1 }, t_short = { T_SHORT, 0, .size = 2, .align = 2 }, t_ushort = { T_SHORT, 1, .size = 2, .align = 2 },
 	t_int = { T_INT, 0, .size = 4, .align = 4 }, t_uint = { T_INT, 1, .size = 4, .align = 4 }, t_float = { T_FLOAT, .size = 4, .align = 4 };
+int talk_; u32 keep_ = 4; void (*on_die)(void);
 const char *file_, *spot_, *from_; int line_, depth_, nlabel;
 /* ---- memory: never given back, the program ends soon ---- */
 static char *at_, *end_;
-static char *more_(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); if (BADPTR(r)) die("out of memory", NULL); return (char *)r; }
+static char *more_(u32 n) { long r = sys(NR_mmap2, 0, n, talk_ ? 7 : 3, 0x22, -1, 0); if (BADPTR(r)) die("out of memory", NULL); return (char *)r; }
 void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 1024) return more_((n + 4095) & ~4095); if (at_ + n > end_) at_ = more_(4096), end_ = at_ + 4096; p = at_; at_ += n; return p; }
 /* trees live until the function is written */
 struct pool { struct pool *next; char b[4092]; }; static struct pool *pool_, *full; static u32 used = 4092;
@@ -17,10 +18,10 @@ void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next;
 void (*on_error)(void);
 void trees_since(void **m, int back) { if (!back) { m[0] = pool_; m[1] = (void *)used; return; } while (pool_ != m[0]) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = (u32)m[1]; }	/* remembers, or gives back what came after */
 void die(const char *m, const char *nm)
-{ if (on_error) on_error(); flush(); ofd = 2; if (file_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n');
+{ if (on_error) on_error(); flush(); ofd = 2; if (file_ && !talk_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n');
   if (file_ && spot_) { const char *a = spot_, *q; while (a > from_ && a[-1] != '\n') a--; while (*a == ' ' || *a == '\t') a++; ps("    "); for (q = a; *q && *q != '\n' && *q != '\r' && q < a + 120; q++) pc(*q == '\t' ? ' ' : *q); ps("\n    "); for (q = a; q < spot_ && q < a + 120; q++) pc(' '); ps("^\n"); }
-  else if (file_) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
-  flush(); sys(NR_exit, 1); for (;;) ; }
+  else if (file_ && !talk_) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
+  flush(); if (on_die) ofd = 1, on_die(); sys(NR_exit, 1); for (;;) ; }
 static name *names_[128];
 name *intern(const char *s, u32 n) { u32 h = n, i; name *p; for (i = 0; i < n; i++) h = h * 31 + s[i]; for (p = names_[h & 127]; p; p = p->next) if (p->h == h && !strncmp(p->s_, s, n) && !p->s_[n]) return p; p = mem(sizeof *p + n + 1); p->h = h; memcpy(p->s_, s, n); p->next = names_[h & 127]; return names_[h & 127] = p; }
 char *whole(const char *path, u32 *n, u32 *room) { int fd = sys(NR_open, path, 0, 0); char *b; if (fd < 0) return NULL; b = readall(fd, n, room); sys(NR_close, fd); if (!b) die("out of memory", NULL); return b; }
@@ -41,7 +42,7 @@ sym *local(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->next = locals
 sym *global(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->glob = 1; return s; }
 void begin_function(void) { locals = NULL; }
 u32 data_room(u32 n, u32 al) { u32 o; if (al < 4) al = al < 1 ? 1 : al; o = (D.n + al - 1) & ~(al - 1); grow(&D, n + 8); memset(D.p + D.n, 0, o + n - D.n); D.n = o + n; data_ = D.p; ndata = D.n; return o; }
-void reserve(sym *s, int zero) { u32 a = s->t->align; if (s->def) return; s->def = 1; if (zero && s->t->size > 64) { nbss = (nbss + 3) & ~3u; s->bss = 1; s->off = nbss; nbss += s->t->size; } else s->off = data_room(s->t->size, a); }
+void reserve(sym *s, int zero) { u32 a = s->t->align; if (s->def) return; s->def = 1; if (zero && s->t->size > 64 && !talk_) { nbss = (nbss + 3) & ~3u; s->bss = 1; s->off = nbss; nbss += s->t->size; } else s->off = data_room(s->t->size, a); }
 /* ---- trees ---- */
 node *mk(int op, type *t, node *a, node *b) { node *n = tmp_(sizeof *n); n->op = op; n->t = t; n->a = a; n->b = b; n->line = line_; return n; }
 node *number(int v, type *t) { node *n = mk(N_NUM, t, NULL, NULL); n->v = v; return n; }
@@ -193,7 +194,7 @@ node *text(const char *s, u32 n)
 	if (i >= S.n) { u32 o = data_room(n + 1, 1); memcpy(D.p + o, s, n); D.p[o + n] = 0; grow(&S, 8); ((u32 *)(S.p + S.n))[0] = o; ((u32 *)(S.p + S.n))[1] = n; S.n += 8; i = S.n - 8; }
 	v = some(sizeof *v); v->t = array_of(&t_char, n + 1); v->kind = K_VAR; v->glob = v->def = 1; v->off = *(u32 *)(S.p + i); r = mk(N_VAR, v->t, NULL, NULL); r->s = v; return r;
 }
-void start_again(void) { T.n = 4; D.n = 4; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = far_ = NULL; drop_trees(); }	/* the second look at a program knows its types */
+void start_again(void) { T.n = 4; D.n = keep_; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = far_ = NULL; drop_trees(); }	/* the second look at a program knows its types */
 sym *swap_locals(sym *s) { sym *o = locals; locals = s; return o; }
 /* ---- library ---- */
 static char *libnames;
@@ -437,7 +438,7 @@ static void statement(node *n)
 		case S_BLOCK: statement(n->a); break;
 		case S_EXPR: { node *e = unused(n->a); idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; break; }
 		case S_IF: l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
-		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
+		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
 		case S_DO: brk_ = label(); cont_ = label(); l = label(); here(l); statement(n->a); here(cont_); branch(n->c, l, 1, 0); here(brk_); break;
 		case S_RET: home_(n->a, n->v); if (!n->v) while (n->next && (n->next->op == S_RET || n->next->op == S_EXPR)) n = n->next; break;	/* what follows is never reached */
 		case S_BREAK: if (brk_ < 0) die("break outside of a loop", NULL); jump(brk_, 14); break; case S_CONT: if (cont_ < 0) die("continue outside of a loop", NULL); jump(cont_, 14); break;
@@ -496,7 +497,7 @@ static void live1(node *n, struct set *l)
 	case S_IF: t = *l; lives(n->a, &t); lives(n->b, l); join(l, &t); live(n->c, l); return;
 	case S_LOOP: case S_DO: {
 		struct set after = *l, in, top; memset(&in, 0, sizeof in); deep++; brks = after;
-		for (i = 0; i < 2; i++) { rec_ = r && i; if (n->c && !(n->c->op == N_NUM && n->c->v)) { top = after; join(&top, &in); live(n->c, &top); } else top = in; *l = top; if (n->op == S_LOOP) lives(n->b, &top); conts = top; lives(n->a, &top); in = top; }
+		for (i = 0; i < 2; i++) { rec_ = r && i; if (n->c && !(n->c->op == N_NUM && n->c->v)) { top = after; join(&top, &in); live(n->c, &top); } else top = in; *l = top; if (n->op == S_LOOP) lives(n->b, &top); conts = top; lives(n->a, &top); if (talk_) join(&top, &fails_); in = top; }
 		if (n->op == S_DO) *l = in; deep--; rec_ = r; brks = b; conts = c; return; }
 	case S_RET: memset(l, 0, sizeof *l); live(n->a, l); return;
 	case S_BREAK: *l = brks; return; case S_CONT: *l = conts; return;
@@ -642,10 +643,28 @@ void data_ref(u32 at, node *n)	/* a pointer in the data: the address of n */
 static void be(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static u32 place(sym *s, int v, u32 nt, u32 nd) { if (s->kind == K_FUNC) { if (!s->def) die("'@' is declared, but where is it?", s->nm->s_); return s->off + 1; } if (!s->def) reserve(s, 1); return nt + (s->bss ? nd : 0) + s->off + v; }
 static void putmov(u8 *q, u32 v) { u32 save = T.n; T.n = q - T.p; { int d = q[3] & 15; movw(d, v & 0xffff); movt(d, v >> 16); } T.n = save; }
+static void reach(u8 *q, int o) { u32 sg = o < 0, j1 = !((o >> 23 & 1) ^ sg), j2 = !((o >> 22 & 1) ^ sg), a = 0xf000 | sg << 10 | (o >> 12 & 0x3ff), b = 0xd000 | j1 << 13 | j2 << 11 | (o >> 1 & 0x7ff); q[0] = a; q[1] = a >> 8; q[2] = b; q[3] = b >> 8; }	/* bl */
 static u32 start(sym *m)
 {
 	u32 s = T.n; fill(5, T.n, 0, NULL); movw(9, 0); movt(9, 0); rrr(8, 0, 9, 9, 10, 0, 0); movw(11, 0x0008); movt(11, 0x1016); h(0x4669);
 	fill(3, T.n, 0, m); movw(0, 0); movt(0, 0); h(0x4478); w(0xf8db, 0xc000); h(0x4760); return s;
+}
+/* What was typed is called where it is. The program's part of the registers is set and put back here; Ctrl-C makes
+ * the library remember an error, and every loop looks for one. */
+__asm__(".text\n.syntax unified\n.thumb\n.thumb_func\nenter_: push {r4-r11, lr}\n mov r9, r1\n mov r10, r2\n mov r11, r3\n mov r12, r0\n ldr r0, [sp, #36]\n isb\n blx r12\n pop {r4-r11, pc}");
+int enter_(u32 code, void *state, void *data, void *table, u32 arg);
+int perform(sym *m)	/* 1: something went wrong */
+{
+	static u32 *state; u32 i, *lib_ = (void *)0x10160008, sa[5] = { 0 }; int r;
+	if (!state) {
+#ifdef ONPC	/* the tests on a computer have no flash with the library in it */
+		int fd = sys(NR_open, "/lib/libc.bin", 0, 0); sys(NR_mmap2, 0x10160000, 0x20000, 7, 0x32, -1, 0); sys(NR_read, fd, 0x10160000, 0x20000); sys(NR_close, fd);
+#endif
+		state = (u32 *)more_(4096); enter_(lib_[libindex("pl_begin")], state, D.p, lib_, (u32)environ); }
+	for (i = 0; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); u8 *q = T.p + p[1]; sym *f = (sym *)p[3]; if (p[0] == 2) putmov(q, p[2]); else if (p[0] == 3) putmov(q, f->off + 1 - (p[1] + 12)); else if (p[0] == 4) reach(q, f->off - (int)p[1] - 4); }
+	for (i = 0; i < R.n; i += 16) { u32 *p = (u32 *)(R.p + i); *(u32 *)(D.p + p[0]) = (u32)D.p + ((sym *)p[1])->off + p[2]; }
+	state[FAILED / 4 + 1] = 1; sa[0] = lib_[libindex("pl_break")]; sys(NR_sigaction, 2, sa, 0, 8); enter_((u32)T.p + m->off + 1, state, D.p, lib_, 0); sa[0] = 1; sys(NR_sigaction, 2, sa, 0, 8);
+	r = enter_(lib_[libindex("pl_after")], state, D.p, lib_, 0); return r;
 }
 static int write_all(int fd, const void *b, u32 n) { const char *p = b; while (n) { long r = sys(NR_write, fd, p, n); if (r <= 0) return -1; p += r; n -= r; } return 0; }
 static void output(const char *path, u32 stack)
@@ -661,7 +680,7 @@ static void output(const char *path, u32 stack)
 	for (i = 0; i < F.n; i += 16) {
 		u32 *p = (u32 *)(F.p + i); u8 *q = T.p + p[1]; sym *f = (sym *)p[3];
 		if (p[0] == 2) putmov(q, p[2] + nd); else if (p[0] == 5) putmov(q, nd); else if (p[0] == 3) putmov(q, f->off + 1 - (p[1] + 12));
-		else if (p[0] == 4) { int o = f->off - (int)p[1] - 4; u32 sg = o < 0, j1 = !((o >> 23 & 1) ^ sg), j2 = !((o >> 22 & 1) ^ sg), a = 0xf000 | sg << 10 | (o >> 12 & 0x3ff), b = 0xd000 | j1 << 13 | j2 << 11 | (o >> 1 & 0x7ff); q[0] = a; q[1] = a >> 8; q[2] = b; q[3] = b >> 8; }
+		else if (p[0] == 4) reach(q, f->off - (int)p[1] - 4);
 	}
 	for (i = 0; i < R.n; i += 16) { u32 *p = (u32 *)(R.p + i); be(D.p + p[0], place((sym *)p[1], p[2], nt, nd)); be(R.p + i / 4, nt + p[0]); }
 	be(hd + 4, 4); be(hd + 8, 64 + s); hd[11] |= 1; be(hd + 12, 64 + nt); be(hd + 16, 64 + nt + nd); be(hd + 20, 64 + nt + nd + ((nbss + 3) & ~3u)); be(hd + 24, stack); be(hd + 28, 64 + nt + nd); be(hd + 32, R.n / 16); be(hd + 36, 1);
@@ -678,6 +697,7 @@ int cc_main(int c, char **v)
 		if (a[1] == 'o') { out = a[2] ? a + 2 : v[++i]; if (pico) go = 0; } else if (a[1] == 'r') go = 1; else if (a[1] == 's') stack = num(a[2] ? a + 2 : v[++i], NULL) * 1024; else if (a[1] == 'D') c_define(a[2] ? a + 2 : v[++i]);
 		else if (!strchr("OWlgfms", a[1])) { fail(a, 22); return usage(); }
 	}
+	if (!n && pico && !out) { talk_ = 1; data_room(4, 4); w(0, 0); talk(); return 0; }
 	if (!n) return usage();
 	if (!go && pico && !out) return usage();
 	data_room(4, 4); w(0, 0);	/* address 0 is never meant */
