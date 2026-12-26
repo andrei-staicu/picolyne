@@ -1,29 +1,40 @@
 /* What PicoLyne programs need: texts, lists, pins, time. Included by libc.c.
  * A variable owns its text or list. What an expression makes on the way is on a chain and goes away at the end of
  * the statement (mark, release), so there is no garbage collector and no pause. */
-struct temp { struct temp *next; int what; };		/* in front of a text: what is 0; a list begins with it: kind of its elements + 1 */
-enum { L_INT = 1, L_FLOAT, L_TEXT, L_BOOL, L_RECORD };
-struct list { struct temp h; u32 n, room; char *p; };	/* the compiler knows these places */
+struct temp { struct temp *next; int what; };		/* in front of every text and list; what: 0 for a text */
+enum { L_INT = 1, L_FLOAT, L_TEXT, L_BOOL, L_RECORD, L_LIST, L_DICT = 128 };	/* what: the size of an element << 8 | what it is; a dictionary has L_DICT and what its values are */
+struct list { u32 n, room; char *p; u32 own; };	/* the compiler knows these places; own: which words of an element are texts or lists of their own */
+struct dict { struct list l; u16 *ix; u32 nix; };	/* elements are key and value, in the order in which they came; from 9 on ix finds them */
 #define HEAD(t) ((struct temp *)((char *)(t) - 8))
-#define ESIZE(l) ((l)->h.what >> 8)
-#define KIND(l) ((l)->h.what & 255)
-void __attribute__((noreturn)) pl_stop(const char *m, int line) { fflush(NULL); if (line) snprintf32(S->small, 64, "line %d: ", line), fputs_err(S->small); fputs_err(m); fputs_err("\n"); exit(1); }
-static void *need(u32 n) { void *p = malloc(n); if (!p) pl_stop("out of memory", 0); return p; }
+#define WHAT(l) (HEAD(l)->what)
+#define ESIZE(l) ((u32)WHAT(l) >> 8)
+#define KIND(l) (WHAT(l) & 127)
+/* An error ends the program, or inside of try it is remembered: then everybody returns something harmless and the
+ * program looks at S->failed after each call that can go wrong. */
+void pl_stop(const char *m, int line)
+{ if (S->catch) { if (!S->failed) { S->failed = 1; S->why = strdup(m); S->line_ = line; } return; } fflush(NULL); if (line) snprintf32(S->small, 64, "line %d: ", line), fputs_err(S->small); fputs_err(m); fputs_err("\n"); exit(1); }
+static void stop_(int line, const char *f, ...) { char b[96]; va_list a; va_start(a, f); tomem(b, 96, f, a, 2); va_end(a); pl_stop(b, line); }
+static void *need(u32 n) { void *p = malloc(n); if (!p) S->catch = 0, pl_stop("out of memory", 0); return p; }
 void *pl_mark(void) { return S->temps; }
-static void lfree(struct list *l) { u32 i; if (KIND(l) == L_TEXT) for (i = 0; i < l->n; i++) if (((char **)l->p)[i]) free(HEAD(((char **)l->p)[i])); free(l->p); free(l); }
-void pl_release(void *m) { struct temp *t; while ((t = S->temps) != m && t) { S->temps = t->next; if (t->what) lfree((struct list *)t); else free(t); } }
-static char *room_(u32 n) { struct temp *t = need(n + 9); t->what = 0; t->next = S->temps; S->temps = t; ((char *)(t + 1))[n] = 0; return (char *)(t + 1); }	/* a text on the chain */
+static void drop(void *v) { struct list *l = v; u32 i, k, o; if (!v) return; if (WHAT(l)) { if (l->own) for (i = 0; i < l->n; i++) for (k = 0, o = l->own; o; k++, o >>= 1) if (o & 1) drop(((void **)(l->p + i * ESIZE(l)))[k]); free(l->p); if (WHAT(l) & L_DICT) free(((struct dict *)l)->ix); } free(HEAD(v)); }
+void pl_release(void *m) { struct temp *t; while ((t = S->temps) != m && t) { S->temps = t->next; drop(t + 1); } }
+static void *chain(void *v) { HEAD(v)->next = S->temps; S->temps = HEAD(v); return v; } static void *unchain(void *v) { S->temps = HEAD(v)->next; return v; }	/* v is the last one */
+static char *room_(u32 n) { struct temp *t = need(n + 9); t->what = 0; ((char *)(t + 1))[n] = 0; return chain(t + 1); }	/* a text on the chain */
 static char *bring(const char *s, u32 n) { char *p = room_(n); memcpy(p, s, n); return p; }
-char *pl_keep(const char *s) { if (!s) s = ""; return S->temps && HEAD(s) == S->temps ? (char *)s : bring(s, strlen(s)); }
-char *pl_own(char *old, const char *s)	/* the new content of a variable */
-{ char *p; if (!s) { if (old) free(HEAD(old)); return NULL; } p = pl_keep(s); S->temps = HEAD(p)->next; if (old) free(HEAD(old)); return p; }
+static struct temp **onchain(const void *v) { struct temp **p; int k = 0; if (v) for (p = &S->temps; *p && k < 8; p = &(*p)->next, k++) if (*p == HEAD(v)) return p; return NULL; }
+char *pl_keep(const char *s) { return onchain(s) ? (char *)s : bring(s ? s : "", s ? strlen(s) : 0); }
+char *pl_own(char *old, const char *s)	/* the new content of a variable; what is on the chain is taken as it is */
+{ char *p; struct temp **t; if (!s) { drop(old); return NULL; } if ((t = onchain(s))) *t = (*t)->next, p = (char *)s; else p = unchain(bring(s, strlen(s))); drop(old); return p; }
+char *pl_tack(char *old, const char *s)	/* old += s, mostly without moving it */
+{ u32 n = old ? strlen(old) : 0, m, r; struct temp *t = old ? HEAD(old) : NULL; if (!s) s = ""; m = strlen(s); if (!m && old) return old; r = t ? (((u32 *)t)[-2] & ~3u) - 8 : 0; if (n + m + 9 > r) { if (!(t = realloc(t, n + m + 9 + n / 4))) S->catch = 0, pl_stop("out of memory", 0); t->what = 0; old = (char *)(t + 1); } memcpy(old + n, s, m); old[n + m] = 0; return old; }
 static const char *T0(const char *s) { return s ? s : ""; }
 int pl_len(const char *s) { return strlen(T0(s)); }
-char *pl_fmt(const char *f, ...) { va_list a, b; int n; char *p; va_start(a, f); va_copy(b, a); n = tomem(S->small, 0, f, a, 0); p = room_(n); tomem(p, n + 1, f, b, 0); return p; }
+char *pl_fmt(const char *f, ...) { va_list a, b; int n; char *p; va_start(a, f); va_copy(b, a); n = tomem(S->small, 0, f, a, 2); p = room_(n); tomem(p, n + 1, f, b, 2); return p; }
+int pl_print(const char *f, ...) { va_list a; int r; va_start(a, f); r = tofile(&S->f[1], f, a, 2); va_end(a); return r; }
 char *pl_cat(const char *a, const char *b) { u32 n = pl_len(a), m = pl_len(b); char *p = room_(n + m); memcpy(p, T0(a), n); memcpy(p + n, T0(b), m); return p; }
 char *pl_times(const char *a, int k) { u32 n = pl_len(a); char *p; int i; if (k < 0) k = 0; p = room_(n * k); for (i = 0; i < k; i++) memcpy(p + i * n, a, n); return p; }
 char *pl_sub(const char *s, int a, int b) { int n = pl_len(s); if (a < 0) a += n; if (b < 0) b += n; if (a < 0) a = 0; if (b > n) b = n; return b > a ? bring(s + a, b - a) : room_(0); }
-char *pl_char(const char *s, int i, int line) { int n = pl_len(s); if (i < 0) i += n; if (i < 0 || i >= n) { snprintf32(S->small + 32, 32, "no character %d here", i); pl_stop(S->small + 32, line); } return bring(s + i, 1); }
+char *pl_char(const char *s, int i, int line) { int n = pl_len(s); if (i < 0) i += n; if (i < 0 || i >= n) { stop_(line, "no character %d in a text of %d", i, n); return room_(0); } return bring(s + i, 1); }
 char *pl_chr(int c) { char *p = room_(1); p[0] = c; return p; } int pl_ord(const char *s) { return s ? (u8)*s : 0; }
 int pl_cmp(const char *a, const char *b) { return strcmp(T0(a), T0(b)); }
 char *pl_upper(const char *s) { char *p = bring(T0(s), pl_len(s)), *q; for (q = p; *q; q++) *q = toupper((u8)*q); return p; } char *pl_lower(const char *s) { char *p = bring(T0(s), pl_len(s)), *q; for (q = p; *q; q++) *q = tolower((u8)*q); return p; }
@@ -33,62 +44,182 @@ int pl_starts(const char *s, const char *t) { return !strncmp(T0(s), T0(t), pl_l
 int pl_count(const char *s, const char *t) { int n = 0, m = pl_len(t); if (m) for (s = T0(s); (s = strstr(s, t)); s += m) n++; return n; }
 char *pl_replace(const char *s, const char *a, const char *b) { u32 m = pl_len(a), k = pl_len(b); char *p = room_(pl_len(s) + pl_count(s, a) * ((int)k - (int)m)), *o = p; const char *q; s = T0(s); if (m) while ((q = strstr(s, a))) { memcpy(o, s, q - s); o += q - s; memcpy(o, b, k); o += k; s = q + m; } strcpy(o, s); return p; }
 int pl_isnum(const char *s) { char *e; s = T0(s); strtod64(s, &e); if (e == s) return 0; while (isspace((u8)*e)) e++; return !*e; }
-int pl_int(const char *s, int line) { char *e; int v; s = T0(s); v = strtol(s, &e, 0); if (*s == '0' && isdigit((u8)s[1])) v = strtol(s, &e, 10); while (isspace((u8)*e)) e++; if (*e == '.') { double d = strtod64(s, &e); v = d; } if (e == s || *e) { snprintf32(S->small + 24, 40, "\"%.20s\" is not a number", s); pl_stop(S->small + 24, line); } return v; }
-float pl_float(const char *s, int line) { if (!pl_isnum(s)) { snprintf32(S->small + 24, 40, "\"%.20s\" is not a number", T0(s)); pl_stop(S->small + 24, line); } return strtod64(s, NULL); }
+int pl_int(const char *s, int line) { char *e; int v; s = T0(s); v = strtol(s, &e, 0); if (*s == '0' && isdigit((u8)s[1])) v = strtol(s, &e, 10); while (isspace((u8)*e)) e++; if (*e == '.') { double d = strtod64(s, &e); v = d; } if (e == s || *e) { stop_(line, "\"%.40s\" is not a number", s); return 0; } return v; }
+float pl_float(const char *s, int line) { if (!pl_isnum(s)) { stop_(line, "\"%.40s\" is not a number", s); return 0; } return strtod64(s, NULL); }
+static char *cut(const char *s, int l, int r) { u32 n; s = T0(s); if (l) while (isspace((u8)*s)) s++; n = strlen(s); if (r) while (n && isspace((u8)s[n - 1])) n--; return bring(s, n); }
+char *pl_lstrip(const char *s) { return cut(s, 1, 0); } char *pl_rstrip(const char *s) { return cut(s, 0, 1); } int pl_isdigit(const char *s) { s = T0(s); if (!*s) return 0; while (isdigit((u8)*s)) s++; return !*s; }
+char *pl_pad(const char *s, int w, int how, int fill) { int n = pl_len(s), l = how == '<' ? 0 : how == '^' ? (w - n) / 2 : w - n; char *p; if (w <= n) return pl_keep(s); p = room_(w); memset(p, fill, w); memcpy(p + l, T0(s), n); return p; }
+char *pl_ljust(const char *s, int w) { return pl_pad(s, w, '<', ' '); } char *pl_rjust(const char *s, int w) { return pl_pad(s, w, '>', ' '); } char *pl_center(const char *s, int w) { return pl_pad(s, w, '^', ' '); }
+char *pl_bin(int v) { char b[36], *p = b + 35; u32 u = v < 0 ? -(u32)v : (u32)v; *p = 0; do *--p = '0' + (u & 1); while (u >>= 1); *--p = 'b'; *--p = '0'; if (v < 0) *--p = '-'; return bring(p, strlen(p)); }
+/* a part, as in Python: [a:b:step]; NONE stands for what is not written */
+#define NONE (-0x7fffffff - 1)
+static int part(int n, int *a, int *b, int st) { if (*a == NONE) *a = st > 0 ? 0 : n - 1; else { if (*a < 0) *a += n; if (*a < 0) *a = st > 0 ? 0 : -1; if (*a >= n) *a = st > 0 ? n : n - 1; } if (*b == NONE) *b = st > 0 ? n : -1; else { if (*b < 0) *b += n; if (*b < 0) *b = st > 0 ? 0 : -1; if (*b >= n) *b = st > 0 ? n : n - 1; } return st > 0 ? *b > *a ? (*b - *a + st - 1) / st : 0 : *a > *b ? (*a - *b - st - 1) / -st : 0; }
+char *pl_step(const char *s, int a, int b, int st) { int n, i; char *p; if (!st) st = 1; s = T0(s); n = part(strlen(s), &a, &b, st); p = room_(n); for (i = 0; i < n; i++, a += st) p[i] = s[a]; return p; }
 /* lists */
-struct list *pl_list(int what) { struct list *l = need(sizeof *l); l->h.next = S->temps; S->temps = &l->h; l->h.what = what; l->n = l->room = 0; l->p = NULL; return l; }
-void *pl_more(struct list *l) { u32 s = ESIZE(l); if (l->n == l->room) { char *p; l->room = l->room ? l->room * 2 : 4; if (!(p = realloc(l->p, l->room * s))) pl_stop("out of memory", 0); l->p = p; } return l->p + l->n++ * s; }
+static struct list *list_(int what, u32 own) { u32 z = what & L_DICT ? sizeof(struct dict) : sizeof(struct list); struct temp *t = need(z + 8); memset(t, 0, z + 8); t->what = what; ((struct list *)(t + 1))->own = own; return (struct list *)(t + 1); }
+struct list *pl_list(int what, u32 own) { return chain(list_(what, own)); }
+static void room(struct list *l, u32 n) { char *p; if (n <= l->room) return; if (n < l->room + l->room / 2) n = l->room + l->room / 2; if (!(p = realloc(l->p, n * ESIZE(l)))) S->catch = 0, pl_stop("out of memory", 0); l->p = p; l->room = n; }
+void *pl_more(struct list *l) { u32 s = ESIZE(l); if (l->n == l->room) room(l, l->room ? l->room * 2 : 4); return l->p + l->n++ * s; }
+static void *dup_(void *v); static void owned(void *p, u32 own) { void **w = p; for (; own; own >>= 1, w++) if (own & 1) *w = dup_(*w); }	/* the words of a new copy */
+static void unowned(void *p, u32 own) { void **w = p; for (; own; own >>= 1, w++) if (own & 1) drop(*w); }
+static struct list *copy(struct list *l, u32 from, u32 n) { struct list *c = list_(WHAT(l), l->own); u32 i, s = ESIZE(l); if (n) { c->p = need(n * s); c->room = c->n = n; memcpy(c->p, l->p + from * s, n * s); if (l->own) for (i = 0; i < n; i++) owned(c->p + i * s, l->own); } return c; }
+static void *dup_(void *v) { if (!v) return NULL; if (WHAT(v)) return copy(v, 0, ((struct list *)v)->n); return unchain(bring(v, strlen(v))); }
+struct list *pl_lcopy(struct list *l) { return chain(copy(l, 0, l->n)); }
+struct list *pl_lkeep(struct list *l) { return onchain(l) ? l : pl_lcopy(l); }
+struct list *pl_lown(struct list *old, struct list *l) { struct temp **t; if (l) { if ((t = onchain(l))) *t = (*t)->next; else l = copy(l, 0, l->n); } drop(old); return l; }
+void *pl_take(void **v) { void *r = *v; *v = NULL; return r ? chain(r) : room_(0); }	/* a further result of a function */
 struct list *pl_add(struct list *l, int v) { *(int *)pl_more(l) = v; return l; }
 struct list *pl_addt(struct list *l, const char *s) { char *t = pl_own(NULL, T0(s)); *(char **)pl_more(l) = t; return l; }
-struct list *pl_addr(struct list *l, const void *r) { S->small[0] = 0; { u32 at = (const char *)r - l->p; int in = l->p && (const char *)r >= l->p && at < l->n * ESIZE(l); void *d = pl_more(l); memcpy(d, in ? l->p + at : r, ESIZE(l)); } return l; }
-struct list *pl_lcopy(struct list *l) { struct list *c; u32 i; c = pl_list(l->h.what); if (l->n) { c->p = need(l->n * ESIZE(l)); c->room = c->n = l->n; memcpy(c->p, l->p, l->n * ESIZE(l)); if (KIND(l) == L_TEXT) for (i = 0; i < l->n; i++) ((char **)c->p)[i] = pl_own(NULL, ((char **)l->p)[i]); } return c; }
-struct list *pl_lkeep(struct list *l) { return S->temps == &l->h ? l : pl_lcopy(l); }
-struct list *pl_lown(struct list *old, struct list *l) { if (l) { l = pl_lkeep(l); S->temps = l->h.next; } if (old) lfree(old); return l; }
-void *pl_at(struct list *l, int i, int line) { int k = i < 0 ? i + (int)l->n : i; if (k < 0 || k >= (int)l->n) { if (l->n) snprintf32(S->small + 16, 48, "no element %d in a list of %d", i, l->n); else strcpy(S->small + 16, "the list is empty"); pl_stop(S->small + 16, line); } return l->p + k * ESIZE(l); }
-void pl_del(struct list *l, int i, int line) { char *p = pl_at(l, i, line); u32 s = ESIZE(l); if (KIND(l) == L_TEXT) pl_own(*(char **)p, NULL); memmove(p, p + s, l->p + --l->n * s - p); }
-int pl_pop(struct list *l, int i, int line) { int v = *(int *)pl_at(l, i, line); if (KIND(l) == L_TEXT) { struct temp *t = HEAD(v); v = (int)bring((char *)v, strlen((char *)v)); (void)t; } pl_del(l, i, line); return v; }
-void pl_insert(struct list *l, int i, int v) { int *p, k; if (KIND(l) == L_TEXT) v = (int)pl_own(NULL, (char *)v); pl_more(l); p = (int *)l->p; if (i < 0) i += l->n - 1; if (i < 0) i = 0; if (i > (int)l->n - 1) i = l->n - 1; for (k = l->n - 1; k > i; k--) p[k] = p[k - 1]; p[i] = v; }
-void pl_clear(struct list *l) { u32 i; if (KIND(l) == L_TEXT) for (i = 0; i < l->n; i++) pl_own(((char **)l->p)[i], NULL); l->n = 0; }
+struct list *pl_addl(struct list *l, struct list *v) { v = pl_lown(NULL, v); *(struct list **)pl_more(l) = v; return l; }
+struct list *pl_addr(struct list *l, const void *r) { u32 at = (const char *)r - l->p, s = ESIZE(l); int in = l->p && (const char *)r >= l->p && at < l->n * s; void *d = pl_more(l); memcpy(d, in ? l->p + at : r, s); owned(d, l->own); return l; }
+void pl_rset(void *d, const void *s, int size, u32 own) { u32 t[32]; if (d == s) return; memcpy(t, s, size); owned(t, own); unowned(d, own); memcpy(d, t, size); }	/* a record gets the value of another one */
+void pl_rdrop(void *d, u32 own) { unowned(d, own); }
+struct list *pl_rec(int what, u32 own, const void *r) { return pl_addr(pl_list(what, own), r); }	/* a record that is a result: the only element of a list */
+struct list *pl_from(int what, const void *p, int n) { struct list *l = pl_list(what, 0); room(l, n); l->n = n; memcpy(l->p, p, n * ESIZE(l)); return l; }
+static int where_(struct list *l, int i, int line) { int k = i < 0 ? i + (int)l->n : i; if (k < 0 || k >= (int)l->n) { if (l->n) stop_(line, "no element %d in a list of %d", i, l->n); else pl_stop("the list is empty", line); return -1; } return k; }
+void *pl_at(struct list *l, int i, int line) { int k = where_(l, i, line); return k < 0 ? memset(room_(ESIZE(l)), 0, ESIZE(l)) : l->p + k * ESIZE(l); }
+static void out_(struct list *l, u32 k) { u32 s = ESIZE(l); char *p = l->p + k * s; memmove(p, p + s, (--l->n - k) * s); }
+void pl_del(struct list *l, int i, int line) { int k = where_(l, i, line); if (k < 0) return; unowned(l->p + k * ESIZE(l), l->own); out_(l, k); }
+int pl_pop(struct list *l, int i, int line) { int k = where_(l, i, line), v; if (k < 0) return KIND(l) == L_LIST ? (int)pl_list(4 << 8 | L_INT, 0) : l->own ? (int)room_(0) : 0; v = ((int *)l->p)[k]; if (l->own) chain((void *)v); out_(l, k); return v; }
+struct list *pl_rpop(struct list *l, int i, int line) { int k = where_(l, i, line); struct list *r; if (k < 0) k = 0, r = pl_list(WHAT(l), l->own), memset(pl_more(r), 0, ESIZE(l)); else r = pl_rec(WHAT(l), l->own, l->p + k * ESIZE(l)), pl_del(l, k, line); return r; }
+void *pl_open(struct list *l, int i) { u32 s = ESIZE(l); char *p; pl_more(l); if (i < 0) i += l->n - 1; if (i < 0) i = 0; if (i > (int)l->n - 1) i = l->n - 1; p = l->p + i * s; memmove(p + s, p, (l->n - 1 - i) * s); return memset(p, 0, s); }	/* room for a new element */
+void pl_insert(struct list *l, int i, int v) { if (l->own) v = KIND(l) == L_LIST ? (int)pl_lown(NULL, (struct list *)v) : (int)pl_own(NULL, T0((char *)v)); *(int *)pl_open(l, i) = v; }
+void pl_clear(struct list *l) { u32 i; if (l->own) for (i = 0; i < l->n; i++) unowned(l->p + i * ESIZE(l), l->own); l->n = 0; if (WHAT(l) & L_DICT) free(((struct dict *)l)->ix), ((struct dict *)l)->ix = NULL; }
+struct list *pl_lsub(struct list *l, int a, int b, int st) { u32 s = ESIZE(l); struct list *c; int n, i; if (!st) st = 1; n = part(l->n, &a, &b, st); if (st == 1) return chain(copy(l, n ? a : 0, n)); c = pl_list(WHAT(l), l->own); if (n) room(c, n); for (i = 0; i < n; i++, a += st) memcpy(c->p + i * s, l->p + a * s, s), owned(c->p + i * s, l->own); c->n = n; return c; }
+struct list *pl_extend(struct list *l, struct list *m) { u32 s = ESIZE(l), i, n = m->n; if (n) { room(l, l->n + n); for (i = 0; i < n; i++) { char *d = l->p + l->n * s; memcpy(d, m->p + i * s, s); owned(d, l->own); l->n++; } } return l; }
+struct list *pl_ltimes(struct list *l, int k) { struct list *c = pl_list(WHAT(l), l->own); if (k > 0) room(c, l->n * k); while (k-- > 0) pl_extend(c, l); return c; }
 static int byint(const void *a, const void *b) { int x = *(int *)a, y = *(int *)b; return x < y ? -1 : x > y; } static int byfloat(const void *a, const void *b) { float x = *(float *)a, y = *(float *)b; return x < y ? -1 : x > y; } static int bytext(const void *a, const void *b) { return pl_cmp(*(char **)a, *(char **)b); }
-void pl_sort(struct list *l) { qsort(l->p, l->n, 4, KIND(l) == L_FLOAT ? byfloat : KIND(l) == L_TEXT ? bytext : byint); }
-void pl_reverse(struct list *l) { int *p = (int *)l->p, i, j, t; for (i = 0, j = l->n - 1; i < j; i++, j--) t = p[i], p[i] = p[j], p[j] = t; }
-int pl_index(struct list *l, int v) { u32 i; for (i = 0; i < l->n; i++) if (KIND(l) == L_TEXT ? !pl_cmp(((char **)l->p)[i], (char *)v) : ((int *)l->p)[i] == v) return i; return -1; } int pl_in(struct list *l, int v) { return pl_index(l, v) >= 0; }
+int pl_lcmp(struct list *a, struct list *b);
+static int cell(const void *a, const void *b, int k) { return k == L_FLOAT ? byfloat(a, b) : k == L_TEXT ? bytext(a, b) : k == L_LIST ? pl_lcmp(*(void **)a, *(void **)b) : byint(a, b); }
+int pl_lcmp(struct list *a, struct list *b) { u32 i; int r; for (i = 0; i < a->n && i < b->n; i++) if ((r = cell(a->p + i * 4, b->p + i * 4, KIND(a)))) return r; return a->n < b->n ? -1 : a->n > b->n; }
+/* sorting keeps equal elements in their order: pieces of 8 by insertion, then they are merged */
+void pl_sortby(struct list *l, int at, int k, int down)	/* at: which word of a record decides */
+{
+	u32 s = ESIZE(l), n = l->n, i, j, w; char *a = l->p, *b, t[128]; if (n < 2) return; down = down ? -1 : 1;
+	for (i = 0; i < n; i += 8) for (j = i + 1; j < i + 8 && j < n; j++) { u32 m = j; memcpy(t, a + j * s, s); while (m > i && cell(a + (m - 1) * s + at, t + at, k) * down > 0) memcpy(a + m * s, a + (m - 1) * s, s), m--; memcpy(a + m * s, t, s); }
+	if (n <= 8) return; b = need(n * s);
+	for (w = 8; w < n; w *= 2) { for (i = 0; i < n; i += 2 * w) { u32 m = i + w < n ? i + w : n, e = i + 2 * w < n ? i + 2 * w : n, x = i, y = m, o = i; while (x < m || y < e) if (y >= e || (x < m && cell(a + x * s + at, a + y * s + at, k) * down <= 0)) memcpy(b + o++ * s, a + x++ * s, s); else memcpy(b + o++ * s, a + y++ * s, s); } { char *q = a; a = b; b = q; } }
+	free(b); l->p = a; l->room = n;
+}
+void pl_sort(struct list *l) { pl_sortby(l, 0, KIND(l), 0); }
+void pl_reverse(struct list *l) { u32 s = ESIZE(l) / 4, i, j, k; for (i = 0, j = l->n - 1; i + 1 < l->n && i < j; i++, j--) for (k = 0; k < s; k++) { int *p = (int *)l->p + i * s + k, *q = (int *)l->p + j * s + k, t = *p; *p = *q; *q = t; } }
+int pl_index(struct list *l, int v) { u32 i; int k = KIND(l); if (k == L_INT || k == L_BOOL) { int *p = (int *)l->p; for (i = 0; i < l->n; i++) if (p[i] == v) return i; } else for (i = 0; i < l->n; i++) if (!cell(l->p + i * 4, &v, k)) return i; return -1; } int pl_in(struct list *l, int v) { return pl_index(l, v) >= 0; }
+int pl_lcount(struct list *l, int v) { u32 i; int n = 0; for (i = 0; i < l->n; i++) n += !cell(l->p + i * 4, &v, KIND(l)); return n; }
+int pl_anyof(struct list *l) { u32 i; for (i = 0; i < l->n; i++) if (((int *)l->p)[i] << (KIND(l) == L_FLOAT)) return 1; return 0; }
+void pl_remove(struct list *l, int v, int line) { int i = pl_index(l, v); if (i < 0) pl_stop("this value is not in the list", line); else pl_del(l, i, line); }
 int pl_sum(struct list *l) { u32 i; int s = 0; for (i = 0; i < l->n; i++) s += ((int *)l->p)[i]; return s; } float pl_fsum(struct list *l) { u32 i; float s = 0; for (i = 0; i < l->n; i++) s += ((float *)l->p)[i]; return s; }
-int pl_best(struct list *l, int max, int line) { u32 i; int *b = pl_at(l, 0, line); for (i = 1; i < l->n; i++) { int *p = (int *)l->p + i, c = KIND(l) == L_FLOAT ? byfloat(p, b) : KIND(l) == L_TEXT ? bytext(p, b) : byint(p, b); if (max ? c > 0 : c < 0) b = p; } return *b; }
-char *pl_ltext(struct list *l)	/* as it is printed */
-{ u32 i, n = 2, pass; char *o = NULL, *b = S->small; for (pass = 0; pass < 2; pass++) { if (pass) o = room_(n), n = 0; if (pass) o[n++] = '['; for (i = 0; i < l->n; i++) { int v = KIND(l) == L_RECORD ? 0 : ((int *)l->p)[i], k; float f; memcpy(&f, &v, 4); if (KIND(l) == L_TEXT) { if (pass) k = snprintf32(o + n, ~0u, "\"%s\"", v); else k = pl_len((char *)v) + 2; } else k = KIND(l) == L_FLOAT ? snprintf32(pass ? o + n : b, 32, "%g", f) : KIND(l) == L_BOOL ? snprintf32(pass ? o + n : b, 32, "%s", v ? "true" : "false") : KIND(l) == L_RECORD ? snprintf32(pass ? o + n : b, 32, "{..}") : snprintf32(pass ? o + n : b, 32, "%d", v); n += k; if (i + 1 < l->n) { if (pass) o[n] = ',', o[n + 1] = ' '; n += 2; } } if (pass) o[n++] = ']', o[n] = 0; } return o; }
-struct list *pl_split(const char *s, const char *sep) { struct list *l = pl_list(4 << 8 | L_TEXT); u32 m = pl_len(sep); s = T0(s); for (;;) { const char *e; struct temp *t; char *c; if (!m) { while (isspace((u8)*s)) s++; if (!*s) break; for (e = s; *e && !isspace((u8)*e); e++) ; } else if (!(e = strstr(s, sep))) e = s + strlen(s); c = bring(s, e - s); t = HEAD(c); S->temps = t->next; *(char **)pl_more(l) = c; if (!*e) break; s = e + m; } return l; }
-char *pl_join(const char *sep, struct list *l) { u32 i, n = 0, m = pl_len(sep); char *p, *o; for (i = 0; i < l->n; i++) n += pl_len(((char **)l->p)[i]) + (i ? m : 0); o = p = room_(n); for (i = 0; i < l->n; i++) { if (i) memcpy(o, sep, m), o += m; strcpy(o, ((char **)l->p)[i]); o += strlen(o); } return p; }
-struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what); if (n > 0) { l->p = need(n * 4); l->room = n; while (l->n < (u32)n) ((int *)l->p)[l->n++] = v; } return l; }
-/* a[i] outside of the list: from the end when i is below 0, else it is over. On the stack are the line, the length
- * and i, which it changes; all registers stay as they are. */
-int __attribute__((used)) index_(int line, int n, int i) { if (i < 0 && i + n >= 0) return i + n; if (n) snprintf32(S->small + 16, 48, "no element %d in a list of %d", i, n); else strcpy(S->small + 16, "the list is empty"); pl_stop(S->small + 16, line); }
-void __attribute__((naked)) pl_index_(void) { __asm__("push {r0-r3, r12, lr}\n ldrd r0, r1, [sp, #24]\n ldr r2, [sp, #32]\n bl index_\n str r0, [sp, #32]\n pop {r0-r3, r12, pc}"); }
+int pl_best(struct list *l, int max, int line) { u32 i; int *b = pl_at(l, 0, line); if (S->failed) return KIND(l) == L_TEXT ? (int)"" : 0; for (i = 1; i < l->n; i++) { int *p = (int *)l->p + i, c = cell(p, b, KIND(l)); if (max ? c > 0 : c < 0) b = p; } return *b; }
+/* as it is printed: o is NULL to count only */
+static u32 shown(char *o, void *v); static u32 value_(char *o, int *w, int k) { char *b = o ? o : S->small; float f; if (k == L_LIST) return shown(o, *(void **)w); memcpy(&f, w, 4); return k == L_FLOAT ? snprintf32(b, 32, "%g", f) : snprintf32(b, 32, k == L_BOOL ? *w ? "true" : "false" : k == L_RECORD ? "{..}" : "%d", *w); }
+static u32 quoted(char *o, const char *s) { u32 n = 0; s = T0(s); if (o) o[n] = '"'; n++; for (; *s; s++) { if (*s == '"' || *s == '\\' || *s == '\n') { if (o) o[n] = '\\'; n++; } if (o) o[n] = *s == '\n' ? 'n' : *s; n++; } if (o) o[n] = '"'; return n + 1; }
+static u32 one(char *o, int *w, int k) { return k == L_TEXT ? quoted(o, *(char **)w) : value_(o, w, k); }
+static u32 shown(char *o, void *v) { struct list *l = v; u32 i, n = 1; int d = WHAT(l) & L_DICT; if (o) *o = d ? '{' : '['; for (i = 0; i < l->n; i++) { int *w = (int *)(l->p + i * ESIZE(l)); if (i) { if (o) memcpy(o + n, ", ", 2); n += 2; } if (d) { n += one(o ? o + n : o, w, l->own & 1 ? L_TEXT : L_INT); if (o) memcpy(o + n, ": ", 2); n += 2; w++; } n += one(o ? o + n : o, w, KIND(l)); } if (o) o[n] = d ? '}' : ']'; return n + 1; }
+char *pl_ltext(struct list *l) { char *p = room_(shown(NULL, l)); shown(p, l); return p; }
+struct list *pl_split(const char *s, const char *sep) { struct list *l = pl_list(4 << 8 | L_TEXT, 1); u32 m = pl_len(sep); s = T0(s); for (;;) { const char *e; char *c; if (!m) { while (isspace((u8)*s)) s++; if (!*s) break; for (e = s; *e && !isspace((u8)*e); e++) ; } else if (!(e = strstr(s, sep))) e = s + strlen(s); c = unchain(bring(s, e - s)); *(char **)pl_more(l) = c; if (!*e) break; s = e + m; } return l; }
+char *pl_join(const char *sep, struct list *l) { u32 i, n = 0, m = pl_len(sep); char *p, *o; for (i = 0; i < l->n; i++) n += pl_len(((char **)l->p)[i]) + (i ? m : 0); o = p = room_(n); for (i = 0; i < l->n; i++) { if (i) memcpy(o, sep, m), o += m; strcpy(o, T0(((char **)l->p)[i])); o += strlen(o); } return p; }
+struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what, 0); if (n > 0) { room(l, n); while (l->n < (u32)n) ((int *)l->p)[l->n++] = v; } return l; }
+/* dictionaries */
+static u32 hash(struct list *d, int k) { u32 h; const char *s; if (!(d->own & 1)) return (u32)k * 2654435769u >> 7; for (h = 5381, s = T0((char *)k); *s; s++) h = h * 33 ^ (u8)*s; return h ^ h >> 15; }
+#define KEY(d, i) (*(int *)((d)->p + (i) * ESIZE(d)))
+static void index_all(struct dict *d) { u32 i, h; if (d->l.n < 9) { free(d->ix); d->ix = NULL; return; } if (!d->ix || d->nix < d->l.n * 3 / 2 || d->nix > d->l.n * 8) { d->nix = 32; while (d->nix < d->l.n * 2) d->nix *= 2; free(d->ix); d->ix = need(d->nix * 2); } memset(d->ix, 0, d->nix * 2); for (i = 0; i < d->l.n; i++) { for (h = hash(&d->l, KEY(&d->l, i)); d->ix[h & (d->nix - 1)]; h++) ; d->ix[h & (d->nix - 1)] = i + 1; } }
+static int search(struct list *l, int k) { struct dict *d = (struct dict *)l; u32 i, h; int t = l->own & 1; if (l->n > 8 && !d->ix) index_all(d); if (d->ix) { for (h = hash(l, k); (i = d->ix[h & (d->nix - 1)]); h++) if (t ? !pl_cmp((char *)KEY(l, i - 1), (char *)k) : KEY(l, i - 1) == k) return i - 1; return -1; } for (i = 0; i < l->n; i++) if (t ? !pl_cmp((char *)KEY(l, i), (char *)k) : KEY(l, i) == k) return i; return -1; }
+int pl_haskey(struct list *d, int k) { return search(d, k) >= 0; }
+static void nokey(struct list *d, int k, int line) { if (d->own & 1) stop_(line, "no key \"%.40s\" in the dictionary", k); else stop_(line, "no key %d in the dictionary", k); }
+void *pl_get(struct list *d, int k, int line) { int i = search(d, k); if (i >= 0) return d->p + i * ESIZE(d) + 4; nokey(d, k, line); return memset(room_(ESIZE(d)), 0, ESIZE(d)); }
+void *pl_getor(struct list *d, int k, void *other) { int i = search(d, k); return i < 0 ? other : d->p + i * ESIZE(d) + 4; }
+void *pl_put(struct list *d, int k) { struct dict *x = (struct dict *)d; int i = search(d, k), *p; if (i >= 0) return d->p + i * ESIZE(d) + 4; if (d->own & 1) k = (int)pl_own(NULL, T0((char *)k)); if (d->n > 65000) S->catch = 0, pl_stop("out of memory", 0); p = pl_more(d); memset(p, 0, ESIZE(d)); *p = k; if (x->ix) { if (d->n * 3 / 2 > x->nix) index_all(x); else { u32 h; for (h = hash(d, k); x->ix[h & (x->nix - 1)]; h++) ; x->ix[h & (x->nix - 1)] = d->n; } } return p + 1; }
+void pl_unkey(struct list *d, int k, int line) { int i = search(d, k); if (i < 0) { nokey(d, k, line); return; } unowned(d->p + i * ESIZE(d), d->own); out_(d, i); if (((struct dict *)d)->ix) index_all((struct dict *)d); }
+struct list *pl_column(struct list *d, int v)	/* the keys, or the values */
+{ int text = d->own >> !!v & 1, k = v ? KIND(d) : text ? L_TEXT : L_INT; struct list *l = pl_list(4 << 8 | k, text); u32 i; if (d->n) room(l, d->n); for (i = 0; i < d->n; i++) { void *w = ((void **)(d->p + i * ESIZE(d)))[!!v]; ((void **)l->p)[i] = text ? dup_(w) : w; l->n++; } return l; }
+int pl_dcmp(struct list *a, struct list *b) { u32 i; int j; if (a->n != b->n) return 1; for (i = 0; i < a->n; i++) if ((j = search(b, KEY(a, i))) < 0 || cell(&KEY(a, i) + 1, &KEY(b, j) + 1, KIND(a))) return 1; return 0; }
+/* a[i] outside of the list: from the end when i is below 0, else it is over. On the stack are the length and i,
+ * in r12 is the line; i becomes the right one, the length goes away, all other registers stay as they are. */
+int __attribute__((used)) index_(int line, int n, int i) { if (i < 0 && i + n >= 0) return i + n; if (n) stop_(line, "no element %d in a list of %d", i, n); else pl_stop("the list is empty", line); return 0; }
+void __attribute__((naked)) pl_index_(void) { __asm__("push {r0-r3, r12, lr}\n mov r0, r12\n ldrd r1, r2, [sp, #24]\n bl index_\n str r0, [sp, #28]\n pop {r0-r3, r12, lr}\n add sp, #4\n bx lr"); }
 void pl_zero(int line) { pl_stop("division by zero", line); }
+/* try */
+void *pl_try(void) { S->catch++; return S->temps; } void pl_tried(void) { S->catch--; } void pl_raise(const char *m, int line) { pl_stop(T0(m), line); }
+char *pl_caught(void *m) { char *w = S->why, *t; S->failed = 0; S->catch--; S->why = NULL; pl_release(m); t = bring(T0(w), pl_len(w)); free(w); return t; }
 /* numbers */
 float fmodf(float, float);
 int pl_ipow(int a, int n) { int r = 1; if (n < 0) return a == 1 ? 1 : a == -1 ? n & 1 ? -1 : 1 : 0; for (; n; n >>= 1, a *= a) if (n & 1) r *= a; return r; }
-int pl_idiv(int a, int b, int line) { int q; if (!b) pl_stop("division by zero", line); if (b == -1) return -(u32)a; q = a / b; return q * b != a && (a ^ b) < 0 ? q - 1 : q; } int pl_imod(int a, int b, int line) { int r; if (!b) pl_stop("division by zero", line); if (b == -1) return 0; r = a % b; return r && (r ^ b) < 0 ? r + b : r; }
-float pl_fdiv(float a, float b, int line) { if (b == 0) pl_stop("division by zero", line); return a / b; } float pl_fmod(float a, float b, int line) { float r; if (b == 0) pl_stop("division by zero", line); r = fmodf(a, b); return r != 0 && (r < 0) != (b < 0) ? r + b : r; }
+int pl_idiv(int a, int b, int line) { int q; if (!b) { pl_zero(line); return 0; } if (b == -1) return -(u32)a; q = a / b; return q * b != a && (a ^ b) < 0 ? q - 1 : q; } int pl_imod(int a, int b, int line) { int r; if (!b) { pl_zero(line); return 0; } if (b == -1) return 0; r = a % b; return r && (r ^ b) < 0 ? r + b : r; }
+float pl_fdiv(float a, float b, int line) { if (b == 0) { pl_zero(line); return 0; } return a / b; } float pl_fmod(float a, float b, int line) { float r; if (b == 0) { pl_zero(line); return 0; } r = fmodf(a, b); return r != 0 && (r < 0) != (b < 0) ? r + b : r; }
 int pl_random(int a, int b) { if (S->seed == 1) { int fd = open("/dev/urandom", 0, 0); read(fd, &S->seed, 4); close(fd); S->seed |= 2; } return b < a ? a : a + rand() % (b - a + 1); }
 /* files and commands */
-char *pl_read(const char *f) { int fd = open(f, 0, 0), r; u32 n = 0, k = 1024; struct temp *t; char *p; if (fd < 0) { snprintf32(S->small + 16, 48, "cannot read %.30s", f); pl_stop(S->small + 16, 0); } t = need(k + 9); while ((r = read(fd, (char *)(t + 1) + n, k - n)) > 0) if ((n += r) == k) { if (!(t = realloc(t, (k *= 2) + 9))) pl_stop("out of memory", 0); } close(fd); t->what = 0; t->next = S->temps; S->temps = t; p = (char *)(t + 1); p[n] = 0; return p; }
-static void put_(const char *f, const char *s, int how) { int fd = open(f, 01 | 0100 | how, 0644), n = pl_len(s); if (fd < 0 || write(fd, T0(s), n) != n) { snprintf32(S->small + 16, 48, "cannot write %.30s", f); pl_stop(S->small + 16, 0); } close(fd); }
+char *pl_read(const char *f) { int fd = open(f, 0, 0), r; u32 n = 0, k = 1024; struct temp *t; char *p; if (fd < 0) { stop_(0, "cannot read %.60s", f); return room_(0); } t = need(k + 9); while ((r = read(fd, (char *)(t + 1) + n, k - n)) > 0) if ((n += r) == k) { if (!(t = realloc(t, (k *= 2) + 9))) S->catch = 0, pl_stop("out of memory", 0); } close(fd); t->what = 0; t->next = S->temps; S->temps = t; p = (char *)(t + 1); p[n] = 0; return p; }
+static void put_(const char *f, const char *s, int how) { int fd = open(f, 01 | 0100 | how, 0644), n = pl_len(s); if (fd < 0 || write(fd, T0(s), n) != n) stop_(0, "cannot write %.60s", f); if (fd >= 0) close(fd); }
 void pl_write(const char *f, const char *s) { put_(f, s, 01000); } void pl_append(const char *f, const char *s) { put_(f, s, 02000); } int pl_exists(const char *f) { u32 k[26]; int e = E, r = SYS(195, f, k, 0); E = e; return r == 0; }
 int pl_run(const char *c) { int r = system(c); return r < 0 ? r : r >> 8 & 255; }
 char *pl_output(const char *c) { char *p, t[24]; u32 n; snprintf32(t, 24, "/tmp/.pl%d", getpid()); p = pl_cat("{ ", c); p = pl_cat(p, "\n} >"); pl_run(pl_cat(p, t)); p = pl_read(t); unlink(t); n = strlen(p); if (n && p[n - 1] == '\n') p[n - 1] = 0; return p; }
-char *pl_fetch(const char *u) { return pl_output(pl_cat(pl_cat("curl -sL '", u), "'")); } char *pl_time(const char *f) { return pl_output(pl_cat(pl_cat("date '+", f), "'")); }
+static char *quote(const char *t) { return pl_cat(pl_cat("'", pl_replace(t, "'", "'\\''")), "'"); }
+static char *sent(const char *c, int *st) { char *p, t[24]; snprintf32(t, 24, "/tmp/.pl%d", getpid()); *st = pl_run(pl_cat(pl_cat(c, " >"), t)); p = pl_read(t); unlink(t); return p; }
+char *pl_fetch(const char *u, const char *body) { int st; char *c = pl_cat("curl -sfL ", quote(u)), *p; if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); p = sent(c, &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
+char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quote(pl_cat("+", f))) : "date '+%H:%M:%S'"); }
 char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
 /* time and pins */
+int pl_pins(int p, int line), pl_level(int p, int line);
 void pl_wait(int ms) { fflush(NULL); if (ms > 0) { while (ms > 1000000) sleep(1000), ms -= 1000000; usleep(ms * 1000); } }
 int pl_due(u32 *t, int ms) { u32 now = millis(); int left; if (ms < 1) ms = 1; if (!t[1]) t[1] = 1, t[0] = now + ms; left = t[0] - now; if (left > 0) { if (!S->rest || left < S->rest) S->rest = left; return 0; } t[0] += ms; if ((int)(t[0] - now) <= 0) t[0] = now + ms; left = t[0] - now; if (!S->rest || left < S->rest) S->rest = left; return 1; }
-void pl_rest(int polls) { int n = S->rest; if (polls && (!n || n > 10)) n = 10; S->rest = 0; fflush(NULL); usleep(n * 1000); }
-int pl_pins(int p, int line) { if (p < 0 || p > 28 || (p > 22 && p < 26)) pl_stop("the pin must be 0 to 22 or 26 to 28", line); return p; }
-void pl_pin(int p, int how, int line) { pl_pins(p, line); if (how == 3) { gpio_mode(p, 2); return; } if (how == 4) { gpio_mode(p, 3); return; } if (how == 2) gpio_toggle(p); else gpio_write(p, how); if (!(R(0xd0000030) >> p & 1) || (R(0x40028004 + p * 8) & 31) != 5) gpio_mode(p, 1); }
-int pl_level(int p, int line) { pl_pins(p, line); if ((R(0x40028004 + p * 8) & 31) == 31) gpio_mode(p, 0); return gpio_read(p); }
+static int waiting(int fd) { struct { int fd; short want, got; } p = { fd, 1, 0 }; return poll(&p, 1, 0) > 0; }
+int pl_ready(void) { S->tty = 1; if (S->eof) return 0; return S->f[0].r < S->f[0].n || waiting(0); }	/* is there a line to read? */
+/* ---- a web server: one request at a time; the events of the program answer it ---- */
+void pl_serve(int port, int line) { u16 a[8] = { 2, (u16)(port >> 8 | port << 8) }; int one = 1, f = syscall(281, 2, 1, 0, 0, 0, 0); if (S->web) close(S->web - 1); S->web = 0; if (f < 0) { pl_stop("there is no network", line); return; } syscall(294, f, 1, 2, (long)&one, 4, 0); if (syscall(282, f, (long)a, 16, 0, 0, 0) < 0 || SYS(284, f, 2, 0) < 0) { close(f); stop_(line, "port %d is taken", port); return; } S->web = f + 1; }
+static void answer(const char *head, const char *t, const char *type) { int n = pl_len(t), i = 0, r; char b[160]; if (!S->conn) return; if (!pl_len(type)) type = *T0(t) == '<' ? "text/html; charset=utf-8" : *T0(t) == '{' || *T0(t) == '[' ? "application/json" : "text/plain; charset=utf-8"; r = snprintf32(b, 160, "HTTP/1.0 %s\r\nContent-Type: %.60s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", head, type, n); write(S->conn - 1, b, r); while (i < n && (r = write(S->conn - 1, t + i, n - i)) > 0) i += r; close(S->conn - 1); S->conn = 0; }
+void pl_reply(const char *t, const char *type) { answer("200 OK", t, type); }
+int pl_request(const char *want) { int n = pl_len(want); if (!S->web) pl_serve(8080, 0); if (!S->conn || S->taken) return 0; if (n && want[n - 1] == '*' ? strncmp(S->path, want, n - 1) : n && strcmp(S->path, want)) return 0; return S->taken = 1; }
+char *pl_path(void) { return bring(T0(S->path), pl_len(S->path)); }
+char *pl_query(const char *k) { const char *q = T0(S->query); int n = pl_len(k); char *p, *o; while (*q) { const char *e = q + strcspn(q, "&"); if (!strncmp(q, k, n) && q[n] == '=') { p = o = room_(e - q - n - 1); for (q += n + 1; q < e; q++) if (*q == '+') *o++ = ' '; else if (*q == '%' && isxdigit((u8)q[1]) && isxdigit((u8)q[2])) { char h[3] = { q[1], q[2], 0 }; *o++ = strtoul(h, NULL, 16); q += 2; } else *o++ = *q; *o = 0; return p; } q = *e ? e + 1 : e; } return room_(0); }
+static void visitor(void)
+{
+	char *b, *p, *e, *q; u32 n = 0, max = 4096, len = 0; int fd, r, k = 0; if (S->conn) { if (S->taken) pl_reply("", ""); else answer("404 Not Found", "404: nothing is here\n", ""); } S->taken = 0; if (!S->web || !waiting(S->web - 1) || (fd = syscall(285, S->web - 1, 0, 0, 0, 0, 0)) < 0) return;
+	b = need(max + 1); b[0] = 0; for (;;) { struct { int fd; short want, got; } w = { fd, 1, 0 }; if ((e = strstr(b, "\r\n\r\n"))) { if (!len) { for (q = b; q < e; q = strstr(q, "\r\n") + 2) if (!strncmp(q, "Content-", 8) && (q[8] | 32) == 'l') len = atoi(strchr(q, ':') + 1); } if (n >= (u32)(e + 4 - b) + len) break; } if (n == max || poll(&w, 1, 1000) <= 0 || (r = read(fd, b + n, max - n)) <= 0) { k = !e; break; } b[n += r] = 0; }
+	p = strchr(b, ' '); if (k || !p) { close(fd); free(b); return; } p++; q = p + strcspn(p, " \r"); if (*q) *q = 0; q = strchr(p, '?'); if (q) *q++ = 0; free(S->path); free(S->query); S->path = strdup(p); S->query = strdup(len && e ? e + 4 : q ? q : ""); free(b); S->conn = fd + 1;
+}
+/* ---- edges of pins: the chip remembers them, so none is missed while the program does something else ---- */
+#define EDGE(p) (*(volatile u32 *)(0x40028230 + ((p) >> 3) * 4))
+int pl_edge(int p, int kind, int line) { if (pl_pins(p, line) < 0) return 0; if (!(S->watch >> p & 1)) { S->watch |= 1u << p; pl_level(p, line); EDGE(p) = 12u << (p & 7) * 4; return 0; } return ((kind & 1 ? S->fell >> p : 0) | (kind & 2 ? S->rose >> p : 0)) & 1; }
+static void edges(void) { int p; S->fell = S->rose = 0; if (S->watch) for (p = 0; p < 29; p++) if (S->watch >> p & 1) { u32 v = EDGE(p) >> (p & 7) * 4 & 12; if (v) { EDGE(p) = v << (p & 7) * 4; S->fell |= (v >> 2 & 1) << p; S->rose |= (v >> 3) << p; } } }
+int pl_pulse(int p, int level, int limit, int line) { u32 a = micros(), b; if (pl_pins(p, line) < 0) return 0; pl_level(p, line); level = !!level; while (gpio_read(p) != level) if (micros() - a > (u32)limit) return 0; b = micros(); while (gpio_read(p) == level) if (micros() - b > (u32)limit) return 0; return micros() - b; }	/* how long the pin stays there, in microseconds; 0: too long */
+/* ---- the serial port ---- */
+static void route(int p, u32 f, u32 pad) { R(0x40038004 + p * 4) = pad; R(0x40028004 + p * 8) = f; }
+#define UB (S->uart)
+void pl_serial(int baud, int p, int line) { u32 d; if (p < 0 || p > 16 || p & 3) { pl_stop("the serial port sends on pin 0, 4, 8, 12 or 16 and hears on the next one", line); return; } if (baud < 300) { pl_stop("serial(BAUD, PIN)", line); return; } UB = (p >> 2 & 3) == 0 || (p >> 2 & 3) == 3 ? 0x40070000 : 0x40078000; route(p, 2, 0x52); route(p + 1, 2, 0x5a); d = 600000000u / baud; R(UB + 0x30) = 0; R(UB + 0x24) = d >> 6; R(UB + 0x28) = d & 63; R(UB + 0x2c) = 3 << 5 | 1 << 4; R(UB + 0x30) = 1 | 3 << 8; if (!S->heard) S->heard = need(256); S->nheard = 0; }
+static int hear(void) { if (!UB) pl_serial(115200, 0, 0); while (!(R(UB + 0x18) & 1 << 4)) { int c = R(UB) & 255; if (S->nheard < 255) S->heard[S->nheard++] = c; } return memchr(S->heard, '\n', S->nheard) != NULL; }
+int pl_heard(void) { return hear(); }
+char *pl_receive(void) { char *e, *p; u32 n; hear(); e = memchr(S->heard, '\n', S->nheard); n = e ? e - S->heard : S->nheard; p = bring(S->heard, n && S->heard[n - 1] == '\r' ? n - 1 : n); if (e) n++; memmove(S->heard, S->heard + n, S->nheard - n); S->nheard -= n; return p; }
+void pl_send(const char *t) { if (!UB) pl_serial(115200, 0, 0); for (t = T0(t); *t; t++) { u32 a = micros(); while (R(UB + 0x18) & 1 << 5) if (micros() - a > 100000) return; R(UB) = *t; } }
+/* ---- I2C on GP4 and GP5 ---- */
+#define IB 0x40090000
+static int i2c1(u32 cmd) { u32 a = micros(); R(IB + 0x10) = cmd; while (!(R(IB + 0x34) & 1 << 6) && micros() - a < 20000) { if (cmd & 1 << 8) { if (R(IB + 0x78)) return R(IB + 0x10) & 255; } else if (R(IB + 0x34) & 1 << 4) { if (R(IB + 0x34) & 1 << 6) break; return 0; } } (void)R(IB + 0x54); return -1; }
+static void i2cto(int a) { if ((R(0x40028024) & 31) != 3) { route(4, 3, 0x5a); route(5, 3, 0x5a); } R(IB + 0x6c) = 0; R(IB) = 1 | 2 << 1 | 1 << 5 | 1 << 6 | 1 << 8; R(IB + 0x3c) = R(IB + 0x38) = 0; R(IB + 0x1c) = 600; R(IB + 0x20) = 900; R(IB + 0xa0) = 56; R(IB + 0x7c) = 46; R(IB + 4) = a & 127; R(IB + 0x6c) = 1; }
+struct list *pl_i2cr(int a, int reg, int n, int line) { struct list *l = pl_list(4 << 8 | L_INT, 0); int i, r; i2cto(a); r = i2c1(reg & 255); for (i = 0; i < n && r >= 0; i++) if ((r = i2c1(1 << 8 | (i ? 0 : 1 << 10) | (i + 1 == n ? 1 << 9 : 0))) >= 0) pl_add(l, r); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); return l; }
+void pl_i2cw(int a, struct list *l, int line) { u32 i; int r = 0; i2cto(a); for (i = 0; i < l->n && r >= 0; i++) r = i2c1((((int *)l->p)[i] & 255) | (i + 1 == l->n ? 1 << 9 : 0)); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); }
+/* ---- a chain of WS2812 lights, 0xRRGGBB each: the third PIO makes the signal, 10 ticks of 125 ns for a bit ---- */
+#define PIO 0x50400000
+void pl_pixels(int p, struct list *l, int line)
+{
+	static const u16 prog[] = { 0x6121, 0xe101, 0xa401, 0xe000 }; u32 i; if (pl_pins(p, line) < 0) return;	/* out x, 1 [1]; set pins, 1 [1]; mov pins, x [4]; set pins, 0 */
+	if ((R(0x40028004 + p * 8) & 31) != 8 || !(R(PIO) & 1)) { R(0x40023000) = 1 << 13; while (!(R(0x40020008) >> 13 & 1)) ; R(PIO) = 0; for (i = 0; i < 4; i++) R(PIO + 0x48 + i * 4) = prog[i]; R(PIO + 0xc8) = 18 << 16 | 192 << 8; R(PIO + 0xcc) = 3 << 12; R(PIO + 0xd0) = 1 << 17 | 24 << 25 | 1 << 30; R(PIO + 0xdc) = p | p << 5 | 1 << 20 | 1 << 26; R(PIO + 0xd8) = 0xe081; R(PIO + 0xd8) = 0; route(p, 8, 0x52); R(PIO) = 1; }
+	for (i = 0; i < l->n; i++) { u32 c = ((u32 *)l->p)[i]; while (R(PIO + 4) & 1 << 16) ; R(PIO + 0x10) = (c >> 8 & 255) << 24 | (c >> 16 & 255) << 16 | (c & 255) << 8; } while (!(R(PIO + 4) & 1 << 24)) ; usleep(400);
+}
+/* ---- JSON: the value at "main.temp" or "list.0.name" ---- */
+static const char *js(const char *s) { while (isspace((u8)*s) || *s == ',' || *s == ':') s++; return s; }
+static const char *js_over(const char *s) { int d = 0; for (;; s++) { if (!*s) return s; if (*s == '"') { for (s++; *s && *s != '"'; s++) if (*s == '\\' && s[1]) s++; if (!*s) return s; if (!d) return s + 1; } else if (*s == '{' || *s == '[') d++; else if (*s == '}' || *s == ']') { if (!--d) return s + 1; if (d < 0) return s; } else if (!d && (*s == ',' || isspace((u8)*s))) return s; } }
+char *pl_json(const char *t, const char *path, int line)
+{
+	const char *s = js(T0(t)), *w = T0(path), *e; char *o, *p;
+	while (*w) { u32 n = strcspn(w, "."); int obj = *s == '{', i = 0; if (*s != '{' && *s != '[') goto none; for (s = js(s + 1); *s && *s != '}' && *s != ']'; s = js(js_over(s)), i++) { if (!obj) { if (i == atoi(w)) goto found; continue; } e = js_over(s); if ((u32)(e - s) == n + 2 && !strncmp(s + 1, w, n)) { s = js(e); goto found; } s = js(e); } none: stop_(line, "no \"%.40s\" in this JSON", path); return room_(0); found: w += n; if (*w) w++; }
+	e = js_over(s); if (*s != '"') return bring(s, e - s); o = p = room_(e - s); for (s++; s < e - 1; s++) { if (*s != '\\') { *o++ = *s; continue; } s++; if (*s == 'u') { char h[5]; u32 c; memcpy(h, s + 1, 4); h[4] = 0; c = strtoul(h, NULL, 16); if (c < 128) *o++ = c; else if (c < 2048) *o++ = 192 | c >> 6, *o++ = 128 | (c & 63); else *o++ = 224 | c >> 12, *o++ = 128 | (c >> 6 & 63), *o++ = 128 | (c & 63); s += 4; } else *o++ = *s == 'n' ? '\n' : *s == 't' ? '\t' : *s; } *o = 0; return p;
+}
+void pl_rest(int polls)	/* after each round of the events: waits, but not longer than to the next one */
+{ struct { int fd; short want, got; } p[2]; int n = S->rest, k = 0; if (polls && (!n || n > 10)) n = UB ? 2 : 10; S->rest = 0; fflush(NULL); if (S->web) p[k].fd = S->web - 1, p[k++].want = 1; if (S->tty && !S->eof) p[k].fd = 0, p[k++].want = 1; if (!S->conn) { if (k) poll(p, k, n); else usleep(n * 1000); } visitor(); edges(); }
+int pl_pins(int p, int line) { if (p < 0 || p > 28 || (p > 22 && p < 26)) { pl_stop("the pin must be 0 to 22 or 26 to 28", line); return -1; } return p; }
+void pl_pin(int p, int how, int line) { if (pl_pins(p, line) < 0) return; if (how == 3) { gpio_mode(p, 2); return; } if (how == 4) { gpio_mode(p, 3); return; } if (how == 2) gpio_toggle(p); else gpio_write(p, how); if (!(R(0xd0000030) >> p & 1) || (R(0x40028004 + p * 8) & 31) != 5) gpio_mode(p, 1); }
+int pl_level(int p, int line) { if (pl_pins(p, line) < 0) return 0; if ((R(0x40028004 + p * 8) & 31) == 31) gpio_mode(p, 0); return gpio_read(p); }
 void pl_led(int how) { pico(how == 2 ? "led t" : how ? "led 1" : "led 0", NULL, 0); } int pl_button(void) { char b[8]; b[0] = 0; pico("button", b, 8); return b[0] == '1'; }
-float pl_analog(int p, int line) { int i, s = 0; if (p >= 26) p -= 26; if (p < 0 || p > 2) pl_stop("analog needs pin 26, 27 or 28", line); for (i = 0; i < 8; i++) s += adc_read(p); return s * (3.3f / 32760); }
+float pl_analog(int p, int line) { int i, s = 0; if (p >= 26) p -= 26; if (p < 0 || p > 2) { pl_stop("analog needs pin 26, 27 or 28", line); return 0; } for (i = 0; i < 8; i++) s += adc_read(p); return s * (3.3f / 32760); }
 float pl_temp(void) { int i, s = 0; adc_read(4); usleep(500); for (i = 0; i < 16; i++) s += adc_read(4); return 27 - (s * (3.3f / 65536) - 0.706f) * (1 / 0.001721f); }
-static void pwm_(int p, u32 f, float duty, int servo, int line) { u32 s = 0x400a8000 + (p >> 1 & 7) * 20, div, top, lv; pl_pins(p, line); if (f < 9 || f > 37500000) pl_stop("pwm goes from 9 Hz to 37 MHz", line); div = (150000000u / 4096 + f - 1) / f; if (div < 16) div = 16; top = 2400000000u / div / f - 1; if (top > 65535) top = 65535; if (duty < 0) duty = 0; if (duty > (servo ? 180 : 100)) duty = servo ? 180 : 100; lv = (top + 1) * (servo ? 0.025f + duty * (0.1f / 180) : duty * 0.01f); R(s + 4) = div; R(s + 16) = top; R(s + 12) = p & 1 ? (R(s + 12) & 0xffff) | lv << 16 : (R(s + 12) & ~0xffffu) | lv; R(s) = 1; R(0x40038004 + p * 4) = 0x52; R(0x40028004 + p * 8) = 4; }
+static void pwm_(int p, u32 f, float duty, int servo, int line) { u32 s = 0x400a8000 + (p >> 1 & 7) * 20, div, top, lv; if (pl_pins(p, line) < 0) return; if (f < 9 || f > 37500000) { pl_stop("pwm goes from 9 Hz to 37 MHz", line); return; } div = (150000000u / 4096 + f - 1) / f; if (div < 16) div = 16; top = 2400000000u / div / f - 1; if (top > 65535) top = 65535; if (duty < 0) duty = 0; if (duty > (servo ? 180 : 100)) duty = servo ? 180 : 100; lv = (top + 1) * (servo ? 0.025f + duty * (0.1f / 180) : duty * 0.01f); R(s + 4) = div; R(s + 16) = top; R(s + 12) = p & 1 ? (R(s + 12) & 0xffff) | lv << 16 : (R(s + 12) & ~0xffffu) | lv; R(s) = 1; R(0x40038004 + p * 4) = 0x52; R(0x40028004 + p * 8) = 4; }
 void pl_pwm(int p, int f, float d, int line) { R(0x40023000) = 1 << 16; pwm_(p, f, d, 0, line); } void pl_servo(int p, float d, int line) { R(0x40023000) = 1 << 16; pwm_(p, 50, d, 1, line); }
