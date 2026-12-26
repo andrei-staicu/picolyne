@@ -11,23 +11,24 @@ send "Hello board\nsecond line\n"
 falls = 0
 rises = 0
 heard = 0
-pin 15 off
-every 5 ms:
-    pin 15 toggle
-when pin 15 falls:
+up = false
+every 30 ms:                  # the chip turns what pin 14 reads upside down and back: edges without a wire
+    up = not up
+    run("poke 0x40028074 " + ("0x10000005" if up else "5"))
+when pin 14 falls:
     falls += 1
-when pin 15 rises:
+when pin 14 rises:
     rises += 1
 when serial:
     heard += 1
     print "heard: " + receive()
-every 600 ms:
-    print falls > 5, rises > 5, abs(falls - rises) < 3, heard
+every 2 s:
+    print falls > 2, rises > 2, abs(falls - rises) < 3, heard
     pixels(2, [0xff0000, 0x00ff00, 0x0000ff])
     start = micros()
     pixels(2, [0x102030] * 30)
     print micros() - start < 4000
-    print analog(26) < 3.4, temp() > 10, pulse(14, 1, 200)
+    print analog(26) < 3.4, temp() > 10, pulse(13, 1, 200)
     try:
         pin 24 on
     except e:

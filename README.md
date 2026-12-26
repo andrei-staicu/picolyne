@@ -215,7 +215,7 @@ The serial port has no memory of its own beyond 32 characters: at 9600 baud a lo
 | `reply "text"` | answers a request; what begins with `<` is a page, with `{` or `[` JSON |
 | `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
 
-The pages are at `http://pico.local`, one request at a time. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages.
+The pages are at `http://pico.local`, one request at a time, about half a second for each on the simulated board. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages.
 
 ## More functions
 Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3.
