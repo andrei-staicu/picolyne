@@ -1,0 +1,9 @@
+ticks = 0
+every 20 ms:
+    ticks += 1
+    print "tick {ticks}"
+when ticks >= 3:
+    print "three!"
+every 90 ms:
+    print "stopping"
+    stop

@@ -1,0 +1,20 @@
+#!/bin/picolyne
+# A game: guess the number.
+secret = random(1, 100)
+tries = 0
+print "I think of a number from 1 to 100."
+forever:
+    answer = input("Your guess: ")
+    if eof() and answer == "": stop
+    if not answer.isnumber():
+        print "That is not a number."
+        continue
+    tries += 1
+    n = int(answer)
+    if n < secret:
+        print "More!"
+    elif n > secret:
+        print "Less!"
+    else:
+        print "Yes! {tries} tries."
+        break

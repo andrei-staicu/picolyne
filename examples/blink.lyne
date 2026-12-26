@@ -1,0 +1,10 @@
+#!/bin/picolyne
+# The light on the board blinks; the BOOTSEL button makes it blink faster.
+speed = 500
+
+every speed ms:
+    led toggle
+
+when button:
+    speed = speed // 2 if speed > 50 else 500
+    print "now every {speed} ms"

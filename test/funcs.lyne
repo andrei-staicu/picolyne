@@ -1,0 +1,37 @@
+def fib(n):
+    if n < 2: return n
+    return fib(n - 1) + fib(n - 2)
+
+def add(a, b=10):
+    return a + b
+
+def greet(who):
+    return "Hello, " + who + "!"
+
+def mean(numbers):
+    total = 0
+    for n in numbers:
+        total += n
+    return total / len(numbers)
+
+print fib(20)
+print add(1), add(1.5), add("ab", "cd"), add(1, 2)
+print greet("world"), greet(greet("you"))
+values = [3, 1, 2]
+values.append(10)
+print values, mean(values), len(values), values[-1]
+values.sort()
+print values, sum(values), max(values), min(values), 3 in values, 7 in values
+t = 0
+for v in values:
+    t += v * 0.5
+print "t = {t:.2f}"
+words = "the quick brown fox".split()
+words.append("jumps")
+for w in words:
+    print w.upper(), end=" "
+print
+print "-".join(words), words
+a, b = 1, 2
+a, b = b, a
+print a, b

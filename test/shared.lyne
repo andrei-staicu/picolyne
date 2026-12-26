@@ -1,0 +1,48 @@
+x = 0
+log = ""
+items = []
+def f():
+    x = x + 1
+    log += "f"
+    items.append(x * 10)
+def g(n):
+    local = n * 2
+    x = x + local
+    return local
+f()
+f()
+print x, log, items, g(5), x
+for i in range(3):
+    f()
+print x, log, items
+def reset():
+    global items, log
+    items = [0]
+    log = "new"
+reset()
+print items, log
+rate = 1
+def slower():
+    rate = rate / 2
+slower()
+print rate
+# no leaks: a lot of texts and lists
+n = 0
+for i in range(20000):
+    t = "number " + str(i)
+    w = t.split(" ")
+    n += len(w[1])
+print n, t
+u = 5
+def own():
+    u = 100
+    return u
+print own(), u
+def count(n):
+    for i in range(n):
+        pass
+    i = 100
+    return i
+for i in range(3):
+    print i, count(5), end="; "
+print

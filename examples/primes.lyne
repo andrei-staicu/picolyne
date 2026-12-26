@@ -1,0 +1,17 @@
+#!/bin/picolyne
+# All primes below 10000, and how long it took.
+def primes(limit):
+    found = []
+    sieve = list(limit, true)
+    for i in range(2, limit):
+        if sieve[i]:
+            found.append(i)
+            k = i * i
+            while k < limit:
+                sieve[k] = false
+                k += i
+    return found
+
+start = millis()
+p = primes(10000)
+print "{len(p)} primes, the last is {p[-1]}, {millis() - start} ms"

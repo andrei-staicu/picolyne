@@ -1,0 +1,90 @@
+# records, globals, widening, texts, loops of every kind
+record Ball:
+    x = 0.0
+    y = 10
+    alive = true
+
+count = 0
+def hit():
+    count += 1
+    return count
+
+def move(ball, dx):
+    ball.x += dx
+    ball.y -= 1
+
+balls = []
+for i in range(3):
+    b = Ball()
+    b.x = i * 1.5
+    balls.append(b)
+for b2 in balls:
+    move(b2, 0.25)
+balls[1].alive = false
+print balls[0].x, balls[1].x, balls[2].x, balls[2].y, balls[1].alive, len(balls)
+hit()
+hit()
+print "hits {hit()}"
+
+s = "  Hello World  "
+print "[" + s.strip() + "]", s.strip().lower(), s.find("World"), "World" in s, "x" not in s
+t = s.strip()
+print t[0], t[-1], t[0:5], t[6:], t[:-3], t * 2
+if t == "Hello World" and not t == "x" and t < "Jello":
+    print "equal"
+for c in "abc":
+    print c, ord(c), end=";"
+print
+n = 0
+while true:
+    n += 1
+    if n == 3: continue
+    if n > 5: break
+    print n, end=" "
+print
+repeat 3:
+    print "again", end=" "
+print
+total = 0
+total += 0.5
+total += 1
+print total, int(total), round(2.567, 2), round(2.5), abs(-3), abs(-2.5), floor(-1.5)
+print int("42") + 1, float("2.5") * 2, "7".isnumber(), "x7".isnumber(), str(12) + "3", int("0x1f")
+grid = list(9, 0)
+grid[4] = 5
+grid[-1] += 2
+print grid
+print "{42:5}|{42:05}|{3.14159:.2f}|{255:x}|{'ab':>5}|{'ab':<5}|{{x}}"
+names = ["zoe", "adam", "mia"]
+names.sort()
+print names, names.index("mia"), names.pop(), names
+names.insert(0, "first")
+names.remove(1)
+names.reverse()
+print names, "a,b,,c".split(","), len("a b".split())
+x = 5 if n > 3 else 6
+print x, 1 < x < 10, 1 < x < 3, min(3, 1, 2), max(1.5, 2)
+print 0xff & 0x0f | 1 << 8, ~5, 7 ^ 2, 100 >> 2
+def nothing(a):
+    print "got", a
+nothing("text")
+nothing(4)
+nothing([1, 2])
+print sin(0), sqrt(2), pi, hypot(3, 4)
+write("/tmp/pl.txt", "line one\nline two\n")
+append("/tmp/pl.txt", "line three")
+for ln in read("/tmp/pl.txt").split("\n"):
+    print "<{ln}>", end=""
+print exists("/tmp/pl.txt"), exists("/nope")
+def swap(l, i, j):
+    l[i], l[j] = l[j], l[i]
+q = [1, 2, 3]
+swap(q, 0, 2)
+print q
+def even(k):
+    return true if k == 0 else odd(k - 1)
+def odd(k):
+    return false if k == 0 else even(k - 1)
+print even(10), odd(10)
+print "tab\there", 'single "quotes"', """three
+lines"""

@@ -1,0 +1,14 @@
+# the first program
+print "Hello"
+x = 5
+y = x * 2 + 1
+print("x is {x}, y is {y}", x + y)
+name = "Andrei"
+print "Hi {name}!", 7 / 2, 7 // 2, -7 // 2, -7 % 3, 2 ** 10
+for i in range(5):
+    if i % 2 == 0:
+        print i, "even"
+    elif i == 3:
+        print i, "three"
+    else:
+        print i, "odd"

@@ -1,0 +1,49 @@
+def mandel():
+    n = 0
+    for y in range(24):
+        for x in range(48):
+            cr = x / 16 - 2
+            ci = y / 12 - 1
+            a = 0.0
+            b = 0.0
+            k = 0
+            while k < 50:
+                t = a * a - b * b + cr
+                b = 2 * a * b + ci
+                a = t
+                if a * a + b * b > 4: break
+                k += 1
+            n += k
+    return n
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+def sieve():
+    s = list(8192, 1)
+    n = 0
+    for i in range(2, 8192):
+        if s[i]:
+            n += 1
+            k = i + i
+            while k < 8192:
+                s[k] = 0
+                k += i
+    return n
+def mean(l):
+    t = 0.0
+    for v in l: t += v * 0.5
+    return t / len(l)
+def show(name, t, r): print "{name:<8} {t:6} us ", r
+t = micros()
+r = mandel()
+show("mandel", micros() - t, r)
+t = micros()
+r = fib(18)
+show("fib 18", micros() - t, r)
+t = micros()
+r = sieve()
+show("sieve", micros() - t, r)
+l = []
+for i in range(2000): l.append(i * 0.25)
+t = micros()
+m = mean(l)
+show("mean", micros() - t, m)
