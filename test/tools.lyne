@@ -1,0 +1,16 @@
+# used by parts.lyne
+record Point:
+    x = 0
+    y = 0
+limit = 100
+count = 0
+names = ["a", "b"]
+def double(x): return x + x
+def count_up(by=1):
+    count += by
+    if count > limit: count = 0
+def length(p): return sqrt(p.x * p.x + p.y * p.y)
+def last():
+    n = len(names) - 1
+    return names[n]
+print "tools is ready"

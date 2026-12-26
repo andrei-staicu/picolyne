@@ -1,0 +1,99 @@
+# named arguments, several results, errors, texts: this file is Python, too
+def box(w, h=2, d=3): return w * h * d
+def minmax(l):
+    lo = l[0]
+    hi = l[0]
+    for v in l:
+        if v < lo: lo = v
+        if v > hi: hi = v
+    return lo, hi
+def split2(t):
+    k = t.find("=")
+    if k < 0: return t, "", 0
+    return t[:k], t[k + 1:], k
+print(box(1), box(1, d=10), box(h=5, w=2), box(2, 2, 2), box(d=1, w=1, h=1))
+a, b = minmax([4, 9, -2, 7])
+print(a, b)
+for line in ["a=1", "colour=red", "none"]:
+    k, v, n = split2(line)
+    print("<" + k + "><" + v + ">", n)
+x, y = "p,q".split(",")
+print(x, y)
+def fact(n):
+    if n < 2: return 1, 1
+    p, d = fact(n - 1)
+    return p * n, d + 1
+r, deep = fact(6)
+print(r, deep)
+def twice(s): return s + s
+def sq(z): return z * z
+def pick(l, i): return l[i]
+def pickname(l, i=0): return pick(l, i) + "."
+print(twice("ab"), twice(3), twice(1.25), sq(sq(3)), pick([5, 6], 1), pickname(["u", "v"]), twice(twice("x" + str(1))))
+def first(l):
+    try:
+        return l[0]
+    except:
+        return -1
+print(first([5]), first([]))
+def risky(n):
+    s = "text " + str(n)
+    l = [n, n + 1]
+    if n > 2: return 10 // (n - 3)
+    return l[n] + len(s)
+for i in range(6):
+    try:
+        print(i, risky(i))
+    except Exception as e:
+        print(i, "failed")
+def deeper(n):
+    t = "x" * n
+    if n == 0: raise ValueError("deep down")
+    return deeper(n - 1) + len(t)
+try:
+    print(deeper(20))
+except Exception as e:
+    print("caught:", e)
+total = 0
+for k in range(5):
+    try:
+        if k == 1: continue
+        if k == 4: break
+        total += int("7" if k != 2 else "seven")
+        try:
+            if k == 3: raise ValueError("inner")
+        except Exception as e:
+            print(e, k)
+            raise ValueError("outer")
+    except Exception as e:
+        total += 100
+print("total", total)
+d = {"a": 1}
+try:
+    print(d["b"])
+except:
+    print("no b", len(d))
+try:
+    print("1" + str(1 // (total - total)))
+except:
+    print("no division")
+print(f"{total:5}|{total:<5}|{total:05}|{3.14159:.2f}|{255:x}|{'ab':>5}|{'ab':5}|{'ab':^6}|{7:^5}|{'x':*<4}|{'x':->4}|{1.5:8.3f}|{'end'}")
+print("{" + "}", '{"a": 1}'.replace("1", str(total)), "a%b", "100%")
+print("ok", " x ".lstrip() + "|", " x ".rstrip() + "|", "ab".ljust(4) + "|", "ab".rjust(4), "ab".center(6) + "|", "12".isdigit(), "1a".isdigit())
+print(bin(10), hex(255), bin(-5), 2 ** 5, 3 ** 2, (-2) ** 3, 7 % -3, -7 // 2, -7 % 5, 1.5 ** 2)
+c = 5
+c2 = 0
+while c > 0:
+    c -= 1
+    try:
+        c2 += 10 // c
+    except:
+        c2 += 1000
+print(c, c2)
+s = 0
+for i in range(2000):
+    try:
+        s += risky(i % 5)
+    except:
+        s -= 1
+print(s)

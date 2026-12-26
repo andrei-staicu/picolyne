@@ -23,6 +23,7 @@ static char *room_(u32 n) { struct temp *t = need(n + 9); t->what = 0; ((char *)
 static char *bring(const char *s, u32 n) { char *p = room_(n); memcpy(p, s, n); return p; }
 static struct temp **onchain(const void *v) { struct temp **p; int k = 0; if (v) for (p = &S->temps; *p && k < 8; p = &(*p)->next, k++) if (*p == HEAD(v)) return p; return NULL; }
 char *pl_keep(const char *s) { return onchain(s) ? (char *)s : bring(s ? s : "", s ? strlen(s) : 0); }
+char *pl_new(const char *s) { return bring(s ? s : "", s ? strlen(s) : 0); }
 char *pl_own(char *old, const char *s)	/* the new content of a variable; what is on the chain is taken as it is */
 { char *p; struct temp **t; if (!s) { drop(old); return NULL; } if ((t = onchain(s))) *t = (*t)->next, p = (char *)s; else p = unchain(bring(s, strlen(s))); drop(old); return p; }
 char *pl_tack(char *old, const char *s)	/* old += s, mostly without moving it */
@@ -48,7 +49,7 @@ int pl_int(const char *s, int line) { char *e; int v; s = T0(s); v = strtol(s, &
 float pl_float(const char *s, int line) { if (!pl_isnum(s)) { stop_(line, "\"%.40s\" is not a number", s); return 0; } return strtod64(s, NULL); }
 static char *cut(const char *s, int l, int r) { u32 n; s = T0(s); if (l) while (isspace((u8)*s)) s++; n = strlen(s); if (r) while (n && isspace((u8)s[n - 1])) n--; return bring(s, n); }
 char *pl_lstrip(const char *s) { return cut(s, 1, 0); } char *pl_rstrip(const char *s) { return cut(s, 0, 1); } int pl_isdigit(const char *s) { s = T0(s); if (!*s) return 0; while (isdigit((u8)*s)) s++; return !*s; }
-char *pl_pad(const char *s, int w, int how, int fill) { int n = pl_len(s), l = how == '<' ? 0 : how == '^' ? (w - n) / 2 : w - n; char *p; if (w <= n) return pl_keep(s); p = room_(w); memset(p, fill, w); memcpy(p + l, T0(s), n); return p; }
+char *pl_pad(const char *s, int w, int how, int fill) { int n = pl_len(s), l = how == '<' ? 0 : how == '^' ? (w - n) / 2 : w - n; char *p; if (w <= n) return pl_new(s); p = room_(w); memset(p, fill, w); memcpy(p + l, T0(s), n); return p; }
 char *pl_ljust(const char *s, int w) { return pl_pad(s, w, '<', ' '); } char *pl_rjust(const char *s, int w) { return pl_pad(s, w, '>', ' '); } char *pl_center(const char *s, int w) { return pl_pad(s, w, '^', ' '); }
 char *pl_bin(int v) { char b[36], *p = b + 35; u32 u = v < 0 ? -(u32)v : (u32)v; *p = 0; do *--p = '0' + (u & 1); while (u >>= 1); *--p = 'b'; *--p = '0'; if (v < 0) *--p = '-'; return bring(p, strlen(p)); }
 /* a part, as in Python: [a:b:step]; NONE stands for what is not written */
@@ -110,7 +111,7 @@ void pl_remove(struct list *l, int v, int line) { int i = pl_index(l, v); if (i 
 int pl_sum(struct list *l) { u32 i; int s = 0; for (i = 0; i < l->n; i++) s += ((int *)l->p)[i]; return s; } float pl_fsum(struct list *l) { u32 i; float s = 0; for (i = 0; i < l->n; i++) s += ((float *)l->p)[i]; return s; }
 int pl_best(struct list *l, int max, int line) { u32 i; int *b = pl_at(l, 0, line); if (S->failed) return KIND(l) == L_TEXT ? (int)"" : 0; for (i = 1; i < l->n; i++) { int *p = (int *)l->p + i, c = cell(p, b, KIND(l)); if (max ? c > 0 : c < 0) b = p; } return *b; }
 /* as it is printed: o is NULL to count only */
-static u32 shown(char *o, void *v); static u32 value_(char *o, int *w, int k) { char *b = o ? o : S->small; float f; if (k == L_LIST) return shown(o, *(void **)w); memcpy(&f, w, 4); return k == L_FLOAT ? snprintf32(b, 32, "%g", f) : snprintf32(b, 32, k == L_BOOL ? *w ? "true" : "false" : k == L_RECORD ? "{..}" : "%d", *w); }
+static u32 shown(char *o, void *v); static u32 value_(char *o, int *w, int k) { char *b = o ? o : S->small; if (k == L_LIST) return shown(o, *(void **)w); return snprintf32(b, 32, k == L_FLOAT ? "%g" : k == L_BOOL ? *w ? "true" : "false" : k == L_RECORD ? "{..}" : "%d", *w); }
 static u32 quoted(char *o, const char *s) { u32 n = 0; s = T0(s); if (o) o[n] = '"'; n++; for (; *s; s++) { if (*s == '"' || *s == '\\' || *s == '\n') { if (o) o[n] = '\\'; n++; } if (o) o[n] = *s == '\n' ? 'n' : *s; n++; } if (o) o[n] = '"'; return n + 1; }
 static u32 one(char *o, int *w, int k) { return k == L_TEXT ? quoted(o, *(char **)w) : value_(o, w, k); }
 static u32 shown(char *o, void *v) { struct list *l = v; u32 i, n = 1; int d = WHAT(l) & L_DICT; if (o) *o = d ? '{' : '['; for (i = 0; i < l->n; i++) { int *w = (int *)(l->p + i * ESIZE(l)); if (i) { if (o) memcpy(o + n, ", ", 2); n += 2; } if (d) { n += one(o ? o + n : o, w, l->own & 1 ? L_TEXT : L_INT); if (o) memcpy(o + n, ": ", 2); n += 2; w++; } n += one(o ? o + n : o, w, KIND(l)); } if (o) o[n] = d ? '}' : ']'; return n + 1; }

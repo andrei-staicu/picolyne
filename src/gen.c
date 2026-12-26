@@ -555,14 +555,15 @@ static void better(node **q)
 		if (n->op == S_BLOCK || n->op == S_IF || n->op == S_LOOP || n->op == S_DO || n->op == S_TRY) { better(&n->a); if (n->op == S_IF || n->op == S_LOOP || n->op == S_TRY) better(&n->b); each(n->c, nested); } else if (n->op == S_EXPR || n->op == S_RET) each(n->a, nested);
 	}
 }
-static void giveup(node *n, int before) { if (before && n->op == N_VAR && !n->s->glob && n->s->from && !n->s->nm && !n->s->reg) { node *nx = n->next, *f = n->s->from; int l = n->line; *n = *f; n->next = nx; n->line = l; n->need = 0; } }
+static int lost(sym *s) { return !s->glob && s->from && !s->nm && !s->reg; }
+static void giveup(node *n, int before) { if (before && n->op == S_EXPR && n->a->op == N_ASSIGN && n->a->a->op == N_VAR && lost(n->a->a->s)) n->op = S_BLOCK, n->a = NULL; if (before && n->op == N_VAR && lost(n->s)) { node *nx = n->next, *f = n->s->from; int l = n->line; *n = *f; n->next = nx; n->line = l; n->need = 0; } }
 static int uses_lr; static void called_(node *n, int before) { if (before && (n->op == N_CALL || n->op == N_CHECK || n->op == N_NOZERO || n->op == N_MOD || n->op == N_STM || (n->op == N_ASSIGN && n->t->k == T_STRUCT))) uses_lr = 1; }
 void function(sym *f, sym *params, node *body)
 {
 	sym *s; u32 save, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
 	u32 f0 = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL;
 	if (heads_) better(&body);
-	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && s->weight) again = 1; if (!again) break; all(body, giveup); }
+	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg) s->weight = 0; }
 	uses_lr = va; if (!uses_lr) all(body, called_); for (i = 0, s = params; s; s = s->par_next) i++;
 	if (!va) for (i = 0, s = params; s; s = s->par_next, i++) if (!s->reg && !s->freg && i < 4) s->off = frame, frame += 4;
 	for (big = 0; big < 2; big++) for (s = locals; s; s = s->next) if (!s->reg && !s->freg && !s->glob && !s->par && (s->weight || s->taken) && (s->t->size > 16) == big) { u32 a = s->t->align < 4 && s->t->size >= 4 ? 4 : s->t->align; frame = (frame + a - 1) & ~(a - 1); s->off = frame; frame += s->t->size; }

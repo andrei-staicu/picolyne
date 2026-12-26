@@ -1,0 +1,17 @@
+# a program of several files: tools.lyne stands beside it
+import tools
+import tools as t
+from tools import double, Point as P, limit
+print tools.double(4), t.double(1.5), double("ab"), tools.limit, limit
+tools.count_up()
+tools.count_up(5)
+print tools.count, t.count
+p = P(3, y=4)
+print p.x, tools.length(p), tools.names
+tools.limit = 7
+print limit, tools.limit
+tools.names.append("c")
+print len(tools.names), tools.last()
+def local():
+    return tools.count + tools.double(1)
+print local()
