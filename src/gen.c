@@ -567,6 +567,7 @@ static void hold(node *n, int before)
 	if (i == nheld) { if (nheld == 24) return; held[i].e = NULL; nheld++; held[i].base = s; held[i].off = n->v; held[i].h = local(NULL, n->t); f = tmp_(sizeof *f); *f = *n; f->next = NULL; held[i].h->from = f; held[i].h->par_next = hoists; hoists = held[i].h; }
 	nx = n->next; f = var(held[i].h); f->t = n->t; f->line = n->line; f->next = nx; *n = *f;
 }
+#include "facts.c"
 #include "fast.c"
 static void better(node **q); static void nested(node *n, int before) { if (before && n->op == N_STM) better(&n->a); }
 static void better(node **q)
@@ -593,7 +594,7 @@ void function(sym *f, sym *params, node *body)
 {
 	sym *s; u32 save, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
 	u32 f0 = first_ = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL;
-	if (heads_) better(&body);
+	if (heads_) facts(body), better(&body);
 	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg) s->weight = 0; }
 	uses_lr = va; if (!uses_lr) all(body, called_); for (i = 0, s = params; s; s = s->par_next) i++;
 	if (!va) for (i = 0, s = params; s; s = s->par_next, i++) if (!s->reg && !s->freg && i < 4) s->off = frame, frame += 4;

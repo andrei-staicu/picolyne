@@ -4,7 +4,7 @@ typedef struct type type; typedef struct sym sym; typedef struct node node; type
 enum { T_VOID, T_BOOL, T_CHAR, T_SHORT, T_INT, T_FLOAT, T_PTR, T_ARRAY, T_STRUCT, T_FUNC };
 struct type { u8 k, uns, vararg, open, uni; u32 size, align; int n; type *of; sym *m; type *ptr, *elem, *list; };	/* m: members or parameters; ptr: the pointer to this type, once made */
 enum { K_VAR, K_FUNC, K_TYPE, K_ENUM, K_TAG };
-struct sym { name *nm; type *t; sym *next; int off, v; sym *up; union { sym *hide; node *from; }; sym *par_next; u32 weight; u8 seen, kind, glob, bss, taken, reg, freg, def, lev, par, ix; };	/* from: what a value that was calculated before a loop stands for */
+struct sym { name *nm; type *t; sym *next; int off, v; sym *up; union { sym *hide; node *from; }; sym *par_next; u32 weight; u8 seen, kind, glob, bss, taken, reg, freg, def, lev, par, ix, sure; int lo, hi; };	/* from: what a value that was calculated before a loop stands for */
 #define MEMBER 20	/* members and the parameters of types end after v */
 struct name { name *next; sym *s, *tag; struct macro *mac; u32 h; short kw; u8 busy; char s_[]; };
 enum { N_NUM, N_VAR, N_FUNC, N_ADDR, N_DEREF, N_CALL, N_ASSIGN, N_COND, N_LAND, N_LOR, N_NOT, N_NEG, N_COM, N_CAST, N_COMMA, N_CHECK, N_NOZERO, N_HEAD, N_PEEK, N_STM,

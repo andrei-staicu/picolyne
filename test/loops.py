@@ -19,7 +19,8 @@ def program(s):
         if k == 2: return C(v)
         if k == 3: return str(R(-9, 40))
         if k == 4: return C(['m', 'n', 't', 's'])
-        if k == 8: return '(%s) %s %d' % (ival(v, d+1), C(['//', '%', '>>', '&']), R(1, 9))
+        if k == 8 and R(2): return '(%s) %s %d' % (ival(v, d+1), C(['//', '%', '>>', '&']), R(1, 9))
+        if k == 8: return '(%s) %s %s' % (ival(v, d+1), C(['//', '%']), C(v + ['m', 'n', 't', 'st', '(%s + 1)' % C(v)]))
         return '(%s %s %s)' % (ival(v, d+1), C(['+', '-', '*', '^', '+']), ival(v, d+1))
     def fval(v, d=0):
         k = R(8 if d < 2 else 4)
@@ -31,6 +32,7 @@ def program(s):
     fcut = lambda e: 'near(%s)' % e
     def stmt(v, ind, d=0, inloop=True):
         k = R(12); p = '    ' * ind
+        if R(12) == 0: x = C(['s', 't', 'm']); y = C(['s', 't', 'm', C(v)]); return [p + 'while %s:' % x, p + '    %s = %s %% %s' % (y, C(v + ['s', 't', 'n']), x), p + '    s = s // 2', p + '    t = t // 3', p + '    if s < 1: break', p + 'if %s == 0: %s = %d' % (x, x, R(1, 9))] if x != 'm' or y == 'm' else [p + 'if %s: t = %s // %s' % (x, C(v), x)]
         if k < 2: return [p + 's = ' + cut('s + ' + ival(v))]
         if k == 2: return [p + 'u = ' + fcut('u + ' + fval(v))]
         if k < 5: return [p + '%s[%s] = %s' % (C(I), idx(v), cut(ival(v)))]
@@ -67,7 +69,7 @@ def program(s):
         o += data; calls = ['work(%s, %s, c, f, g, %d, %d, %d)' % (C(['a', 'b']) if where == 2 else 'a', 'b', R(0, 14), R(-2, 7), R(1, 5)) for _ in range(3)]; o += calls
     else: o += data + ['s = 0', 't = 1', 'u = 0.5', 'w = 1.5', 'n = %d' % R(0, 14), 'm = %d' % R(-2, 7), 'st = %d' % R(1, 5), 'try:'] + lp + ['except e:', '    print("wrong")', 'print(s, t)', 'print(u, w)']
     return '\n'.join(o + ['for v in %s: print(v)' % x for x in 'abcfg']) + '\n'
-def reference(p): p = p.replace('except e:', 'except (IndexError, ZeroDivisionError) as e:'); r = subprocess.run([sys.executable, '-I', '-c', p], capture_output=True, text=True, timeout=20); return None if r.returncode else r.stdout
+def reference(p): p = p.replace('except e:', 'except (IndexError, ZeroDivisionError) as e:'); r = subprocess.run([sys.executable, '-I', '-c', p], capture_output=True, text=True, timeout=2); return None if r.returncode else r.stdout
 def same(x, y):
     a, b = x.split(), y.split()
     if len(a) != len(b): return False
@@ -86,7 +88,7 @@ for a in range(seed, seed + count, 25):
         except subprocess.TimeoutExpired: w = None
         if w is None: skipped += 1; continue
         open('%s/%d.lyne' % (d, s), 'w').write(p); good.append((s, w))
-    out = subprocess.run([run, '-c', 'cd /root/fl; ' + ''.join('echo "@@ %d"; timeout 10 picolyne %d.lyne 2>&1; echo "rc $?"; ' % (s, s) for s, _ in good)], capture_output=True, text=True, errors='replace').stdout.split('@@ ')[1:]
+    out = subprocess.run([run, '-c', 'cd /root/fl; ' + ''.join('echo "@@ %d"; timeout 5 picolyne %d.lyne 2>&1; echo "rc $?"; ' % (s, s) for s, _ in good)], capture_output=True, text=True, errors='replace').stdout.split('@@ ')[1:]
     for (s, w), g in zip(good, out):
         g = g.split('\n', 1)[1]; done += 1
         if not (g.endswith('rc 0\n') and same(g[:-5], w)): bad += 1; print('DIFFERENT', s, repr(g[:160]), 'python', repr(w[:160]))

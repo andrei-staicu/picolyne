@@ -163,9 +163,9 @@ static void quick(node **q, node *n, node *prev)
 	nsure = nptr = 0; for (r = body; r; r = r->next) each(r, drop_checks); if (!nsure && size_ > 60) return;
 	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 220 ? rounds : by ? size_ <= 48 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
 	/* small numbers only, so that nothing wraps round on the way */
-	if (!known_ || from > 1 << 20) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (limit->op != N_NUM || limit->v > 1 << 20) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
+	if (known_ ? from > 1 << 20 : !between(start_, 0, (1 << 20) - 1)) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (!between(limit, 0, 1 << 20)) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
 	if (!by) ask = both(ask, binary(N_LT, binary(N_ADD, cast(twin(step->a->b->b), &t_uint), number(-1, &t_uint)), number(1 << 20, &t_uint)));
-	for (i = 0; i < nsure; i++) if (sure_[i].l.b) { int k; for (k = 0; k < i && !(sure_[k].l.b && alike(sure_[k].l.b, sure_[i].l.b)); k++) ; if (k == i) ask = both(ask, binary(N_LT, cast(twin(sure_[i].l.b), &t_uint), number(1 << 28, &t_uint))); }
+	for (i = 0; i < nsure; i++) if (sure_[i].l.b) { int k; for (k = 0; k < i && !(sure_[k].l.b && alike(sure_[k].l.b, sure_[i].l.b)); k++) ; if (k == i && !between(sure_[i].l.b, 0, (1 << 28) - 1)) ask = both(ask, binary(N_LT, cast(twin(sure_[i].l.b), &t_uint), number(1 << 28, &t_uint))); }
 	ask = both(ask, question()); if (ask && ask->op == N_NUM) { if (!ask->v) return; ask = NULL; }
 	if (times == 1 && !nsure && !by) return;
 	if (by) { moved = by; rounds_ = times; for (r = body; r; r = r->next) each(r, point); }
