@@ -245,8 +245,9 @@ static void push(int r) { h(0xb400 | 1 << r); sunk += 4; } static void pop(int r
 static u32 first_;	/* where the places of this function begin */
 /* branches: always the long form, filled in when the function is done */
 static int label(void) { grow(&L, 4); *(int *)(L.p + L.n) = -1; L.n += 4; return nlabel++; }
+static u32 vat_;
 static void here(int l)	/* a jump right before its own label is not needed */
-{ u32 *p = (u32 *)(F.p + F.n - 16), i; int *q = (int *)L.p; if (F.n > first_ && p[0] == 1 && p[1] == T.n - 4 && (int)p[2] == l && T.p[T.n - 1] == 0x90) { for (i = 0; i < (u32)nlabel; i++) if (q[i] == (int)T.n) q[i] -= 4; T.n -= 4; F.n -= 16; } q[l] = T.n; }
+{ u32 *p = (u32 *)(F.p + F.n - 16), i; int *q = (int *)L.p; vat_ = 0; if (F.n > first_ && p[0] == 1 && p[1] == T.n - 4 && (int)p[2] == l && T.p[T.n - 1] == 0x90) { for (i = 0; i < (u32)nlabel; i++) if (q[i] == (int)T.n) q[i] -= 4; T.n -= 4; F.n -= 16; } q[l] = T.n; }
 static void jump(int l, int c) { fill(1, T.n, l, NULL); if (c == 14) w(0xf000, 0x9000); else w(0xf000 | c << 6, 0x8000); }
 /* ---- how many of r0..r3 a tree needs; 4 when it needs them all or calls something ---- */
 static int inreg(node *n) { return n->op == N_VAR && !n->s->glob && n->s->reg; }
@@ -294,16 +295,20 @@ static void address(node *n, int d, struct ad *a)	/* n is N_VAR or N_DEREF; uses
 static int fs;
 #define VM(s) (((s) & 1) << 5 | (s) >> 1)
 #define VN(s) (((s) & 1) << 7)
-static void vop(u32 a, u32 b, int d, int n, int m) { w(a | (d & 1) << 6 | n >> 1, 0xa00 | (d >> 1) << 12 | b | VN(n) | VM(m)); }	/* vop(0xee30, 0, ..): d = n + m */
+static int vd_, vn_, vm_;	/* where the last calculation ends, and its registers */
+static void vop(u32 a, u32 b, int d, int n, int m) { w(a | (d & 1) << 6 | n >> 1, 0xa00 | (d >> 1) << 12 | b | VN(n) | VM(m)); vat_ = T.n; vd_ = d; vn_ = n; vm_ = m; }	/* vop(0xee30, 0, ..): d = n + m */
 static void vone(u32 a, u32 b, int d, int m) { w(a | (d & 1) << 6, 0xa00 | (d >> 1) << 12 | b | VM(m)); }
 static void vin(int s, int r) { w(0xee00 | s >> 1, r << 12 | 0xa10 | VN(s)); } static void vout(int r, int s) { w(0xee10 | s >> 1, r << 12 | 0xa10 | VN(s)); }
-static void vmem(int load, int s, struct ad *a, int d) { if (a->idx >= 0) { rrr(8, 0, 12, a->base, a->idx, a->sh, 0); a->base = 12; a->off = 0; } else if (a->off < -1020 || a->off > 1020 || a->off & 3) { addi(12, a->base, a->off); a->base = 12; a->off = 0; } (void)d; w((a->off < 0 ? 0xed00 : 0xed80) | load << 4 | (s & 1) << 6 | a->base, (s >> 1) << 12 | 0xa00 | (a->off < 0 ? -a->off : a->off) >> 2); done_(a, 3 + load, NULL, s); }
+static void vmem(int load, int s, struct ad *a, int d) { if (a->idx >= 0) { rrr(8, 0, 12, a->base, a->idx, a->sh, 0); a->base = 12; a->off = 0; } else if (a->off < -1020 || a->off > 1020 || a->off & 3) { addi(12, a->base, a->off); a->base = 12; a->off = 0; } (void)d; w((a->off < 0 ? 0xed00 : 0xed80) | load << 4 | (s & 1) << 6 | a->base, (s >> 1) << 12 | 0xa00 | (a->off < 0 ? -a->off : a->off) >> 2);
+	if (load && vat_ == T.n - 4 && vat_ && s != vd_ && s != vn_ && s != vm_) { u16 *p = (u16 *)(T.p + T.n - 8), k = p[0], l = p[1]; p[0] = p[2]; p[1] = p[3]; p[2] = k; p[3] = l; vat_ = T.n; }	/* a calculation mostly waits for the one before it: a load that it does not need fits in there */
+	done_(a, 3 + load, NULL, s); }
 static void fgen(node *n, int s, int d, int out);
 static int fopnd(node *n, int s, int d) { if (n->op == N_ASSIGN && heads_ && isvf(n->a)) { fgen(n, s, d, n->a->s->freg); return n->a->s->freg; } if (isvf(n)) return n->s->freg; fgen(n, s, d, s); return s; }
 static int weigh(node *n) { int a, b; if (!isfl(n) || n->op < N_ADD || n->op > N_DIV) return isfl(n) && (n->op == N_NEG) ? weigh(n->a) : 1; a = weigh(n->a); b = weigh(n->b); return a == b ? a + 1 : a > b ? a : b; }
+static int apart_(node *n, int s) { if (n->op == N_DEREF && vat_ == T.n && s < 12) while (s == vd_ || s == vn_ || s == vm_) s++; return s; }	/* a register that the last calculation does not use */
 static void fpair(node *a, node *b, int s, int d, int *x, int *y)	/* both sides of an operation; what calls something goes first */
 {
-	if (need(b) < 4 || d) { if (need(a) < 4 && weigh(b) > weigh(a)) *y = fopnd(b, s, d), *x = fopnd(a, *y == s ? s + 1 : s, d); else *x = fopnd(a, s, d), *y = fopnd(b, *x == s ? s + 1 : s, d); }
+	if (need(b) < 4 || d) { if (need(a) < 4 && weigh(b) > weigh(a)) *y = fopnd(b, s, d), *x = fopnd(a, apart_(a, *y == s ? s + 1 : s), d); else *x = fopnd(a, s, d), *y = fopnd(b, apart_(b, *x == s ? s + 1 : s), d); }
 	else if (need(a) < 4) *y = fopnd(b, s, d), *x = fopnd(a, *y == s ? s + 1 : s, d);
 	else { gen(a, 0, 0); push(0); *y = fopnd(b, s, 0); pop(12); *x = *y == s ? s + 1 : s; vin(*x, 12); }
 }
@@ -454,7 +459,7 @@ static void statement(node *n)
 		int b = brk_, c = cont_, l, m; line_ = n->line;
 		switch (n->op) {
 		case S_BLOCK: statement(n->a); break;
-		case S_EXPR: { node *e = unused(n->a); idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; break; }
+		case S_EXPR: { static int other; node *e = unused(n->a); if (e && e->op == N_ASSIGN && isfl(e) && need(e->b) < 4) fs = other ^= 4; idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; fs = 0; break; }
 		case S_IF: if (!n->b && lone(n->a) == S_BREAK && brk_ >= 0) { branch(n->c, brk_, 1, 0); break; } if (!n->b && lone(n->a) == S_CONT && cont_ >= 0) { branch(n->c, cont_, 1, 0); break; } l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
 		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
 		case S_DO: brk_ = label(); cont_ = label(); l = label(); here(l); statement(n->a); here(cont_); branch(n->c, l, 1, 0); here(brk_); break;

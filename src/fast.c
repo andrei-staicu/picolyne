@@ -27,7 +27,7 @@ static void insert(node *a, node ***q, node *n) { a->next = n; **q = a; *q = &a-
 static int lifted; static node *lift_[24]; static sym *liftv[24];
 static void lift(node *n, int before)
 {
-	int i; node *nx, *f; if (!before || !n->t || n->op >= S_EXPR) return; if (n->op == N_NUM ? !isfl(n) || !(n->v << 1) : n->op == N_VAR || !same_value(n) || (n->op == N_CAST && !isfl(n) && !isfl(n->a))) return;
+	int i; node *nx, *f; if (!before || !n->t || n->op >= S_EXPR) return; if (n->op == N_NUM ? !isfl(n) || !(n->v << 1) || n->v == 0x40000000 : n->op == N_VAR || !same_value(n) || (n->op == N_CAST && !isfl(n) && !isfl(n->a))) return;
 	for (i = 0; i < lifted && !alike(lift_[i], n); i++) ; if (i == 24) return;
 	if (i == lifted) { f = tmp_(sizeof *f); *f = *n; f->next = NULL; lift_[i] = f; liftv[i] = local(NULL, n->t); liftv[i]->from = f; liftv[i]->par_next = hoists; hoists = liftv[i]; lifted++; }
 	nx = n->next; f = var(liftv[i]); f->t = n->t; f->line = n->line; f->next = nx; *n = *f;
