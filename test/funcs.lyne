@@ -35,3 +35,9 @@ print "-".join(words), words
 a, b = 1, 2
 a, b = b, a
 print a, b
+def halves(l, r): return (l + r) / 2, (r - l) / 2
+def ends(l): return [l[0]], [l[-1]]
+a_, b_ = halves(1, 2)
+print a_, b_
+c_, d_ = ends([4, 5, 6])
+print c_, d_
