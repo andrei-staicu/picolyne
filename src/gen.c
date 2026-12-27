@@ -361,6 +361,7 @@ static void branch(node *n, int l, int yes, int d)	/* goes to l when n is true (
 	c = opnd(n, d); if (c < 8) h(0x2800 | c << 8); else imm(13, 1, c, 15, 0); jump(l, yes ? 1 : 0);
 }
 static void divide(int op, int uns, int out, int a, int b) { int q = op == N_MOD ? 14 : out; w((uns ? 0xfbb0 : 0xfb90) | a, 0xf0f0 | q << 8 | b); if (op == N_MOD) w(0xfb00 | q, a << 12 | out << 8 | 0x10 | b); }
+static int head_[16], nhead_;	/* the labels at which loops begin */
 static void statement(node *n);	/* fail_: where it goes on when something fails */
 #define FAILED 484	/* in the state of the library */
 static void failed(void) { w(0xf8d9, 0xc000 | FAILED); imm(13, 1, 12, 15, 0); }	/* ldr r12, [r9, #]; cmp r12, #0 */
@@ -461,7 +462,7 @@ static void statement(node *n)
 		case S_BLOCK: statement(n->a); break;
 		case S_EXPR: { static int other; node *e = unused(n->a); if (e && e->op == N_ASSIGN && isfl(e) && need(e->b) < 4) fs = other ^= 4; idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; fs = 0; break; }
 		case S_IF: if (!n->b && lone(n->a) == S_BREAK && brk_ >= 0) { branch(n->c, brk_, 1, 0); break; } if (!n->b && lone(n->a) == S_CONT && cont_ >= 0) { branch(n->c, cont_, 1, 0); break; } l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
-		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
+		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (nhead_ < 16) head_[nhead_++] = l; if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
 		case S_DO: brk_ = label(); cont_ = label(); l = label(); here(l); statement(n->a); here(cont_); branch(n->c, l, 1, 0); here(brk_); break;
 		case S_RET: home_(n->a, n->v); if (!n->v) while (n->next && (n->next->op == S_RET || n->next->op == S_EXPR)) n = n->next; break;	/* what follows is never reached */
 		case S_BREAK: if (brk_ < 0) die("break outside of a loop", NULL); jump(brk_, 14); break; case S_CONT: if (cont_ < 0) die("continue outside of a loop", NULL); jump(cont_, 14); break;
@@ -598,7 +599,7 @@ static int uses_lr; static void ending(void) { if (!uses_lr) h(0x4770); else if 
 void function(sym *f, sym *params, node *body)
 {
 	sym *s; u32 save, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
-	u32 f0 = first_ = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL;
+	u32 f0 = first_ = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL; nhead_ = 0;
 	if (heads_) facts(body), better(&body);
 	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg) s->weight = 0; }
 	uses_lr = va; if (!uses_lr) all(body, called_); for (i = 0, s = params; s; s = s->par_next) i++;
@@ -636,7 +637,7 @@ void function(sym *f, sym *params, node *body)
 	}
 	for (;;) {	/* branches that reach far enough in two bytes; every one that shrinks brings others closer */
 		u32 cut = 0, a, k; int *lab = (int *)L.p;
-		for (i = f0; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); int o; if (p[0] != 1) continue; o = lab[p[2]] - (int)p[1] - 4; if (T.p[p[1] + 3] & 0x10 ? o >= -2048 && o < 2047 : o >= -256 && o < 255) p[0] = 7, cut++; }
+		for (i = f0; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); int o; if (p[0] != 1) continue; o = lab[p[2]] - (int)p[1] - 4; if (T.p[p[1] + 3] & 0x10 ? o >= -2000 && o < 2000 : o >= -256 + 2 * nhead_ && o < 254 - 2 * nhead_) p[0] = 7, cut++; }
 		if (!cut) break;
 		for (k = 0; k < (u32)nlabel; k++) { int less = 0; for (i = f0; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); if (p[0] == 7 && (int)p[1] < lab[k]) less += 2; } lab[k] -= less; }
 		for (a = 0, i = f0; i < F.n; i += 16) {	/* they are in the order of the text */
@@ -646,6 +647,10 @@ void function(sym *f, sym *params, node *body)
 			memmove(T.p + p[1] + 2, T.p + at + 4, to - at - 4); a += 2; p[0] = 6;
 		}
 		T.n -= a;
+	}
+	while (nhead_) {	/* a jump to four bytes that lie across two words costs one more, in every round */
+		int *lab = (int *)L.p, p = lab[head_[--nhead_]]; if (!(p & 2) || p + 2 >= (int)T.n || T.p[p + 1] < 0xe8) continue; h(0); memmove(T.p + p + 2, T.p + p, T.n - p - 2); T.p[p] = 0; T.p[p + 1] = 0xbf;
+		for (i = 0; i < (u32)nlabel; i++) if (lab[i] >= p) lab[i] += 2; for (i = f0; i < F.n; i += 16) if (*(int *)(F.p + i + 4) >= p) *(int *)(F.p + i + 4) += 2;
 	}
 	for (i = f0; i < F.n; i += 16) {	/* now they are filled in; the rest waits for the end */
 		u32 *p = (u32 *)(F.p + i); int o; u8 *q = T.p + p[1]; u32 a, b; if (p[0] != 1 && p[0] != 6) continue;
