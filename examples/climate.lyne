@@ -1,0 +1,11 @@
+#!/bin/picolyne
+# Temperature, air pressure and humidity from a BME280 on pins 4 (SDA) and 5 (SCL).
+# "Plot" in CodeLyne draws them; so does:  picolyne climate.lyne | plot
+# Not tried with a real sensor yet.
+import bme280
+
+bme280.start()                  # start(0x77) for the other address
+
+every 2 s:
+    t, p, h = bme280.read()
+    print "{t:.1f} C, {h:.0f} %, {p:.0f} hPa"

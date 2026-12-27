@@ -1,0 +1,17 @@
+#!/bin/picolyne
+# A parking aid: HC-SR04 with trigger on pin 2 and echo on pin 3 (over 1 kOhm, with 2 kOhm to GND: it has 5 V).
+# The light blinks faster the closer something is. Not tried with a real sensor yet.
+import hcsr04
+
+forever:
+    cm = hcsr04.distance(2, 3)
+    print "{cm:.1f} cm"
+    if cm == 0 or cm > 100:     # 0: nothing came back
+        led off
+        wait 200 ms
+    elif cm < 10:
+        led on
+        wait 100 ms
+    else:
+        led toggle
+        wait int(cm * 5) ms

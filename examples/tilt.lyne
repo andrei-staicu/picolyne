@@ -1,0 +1,10 @@
+#!/bin/picolyne
+# A spirit level: MPU6050 on pins 4 (SDA) and 5 (SCL).
+# Not tried with a real sensor yet.
+import mpu6050
+
+mpu6050.start()
+
+every 200 ms:
+    roll, pitch = mpu6050.tilt()
+    print "{roll:.1f}, {pitch:.1f} degrees"

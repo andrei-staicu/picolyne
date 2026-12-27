@@ -1,0 +1,12 @@
+#!/bin/picolyne
+# Temperature and humidity from a DHT22 on pin 15, written to a file every ten minutes.
+# Not tried with a real sensor yet.
+import dht22
+
+def measure():
+    t, h = dht22.read(15)
+    print "{t:.1f} C, {h:.0f} %"
+    append("/data/humidity.csv", time("%Y-%m-%d %H:%M") + ",{t:.1f},{h:.1f}\n")
+
+measure()
+every 10 min: measure()

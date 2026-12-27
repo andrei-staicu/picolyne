@@ -213,6 +213,8 @@ They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME`
 | `mpu6050` | `mpu6050.start()`, `x, y, z = mpu6050.acceleration()`, `rotation()`, `roll, pitch = mpu6050.tilt()` |
 | `stepper` | 28BYJ-48 with its driver board: `stepper.start(10, 11, 12, 13)`, `stepper.turn(90)` |
 
+Programs to begin with are in `/usr/share/examples`: `climate.lyne`, `humidity.lyne`, `distance.lyne` and `tilt.lyne`. They print plain numbers, so `picolyne climate.lyne | plot` draws them, and so does Plot in CodeLyne.
+
 A display with an SSD1306 needs none: `run("oled at 0 'Kitchen'")` writes line 0, `run("oled -b '{t:.1f} C'")` in large letters.
 
 **None of them has seen its part yet.** The arithmetic is tested (`test/sensors.lyne`: the BME280 with the example of the datasheet and with values calculated in 64 bits), and that they stop with a clear message when nothing is connected. If one works or does not work for you, please say so.
