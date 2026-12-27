@@ -1,0 +1,16 @@
+#!/bin/picolyne
+# A window with buttons for the light on the board; it runs in the desktop.
+import window
+window.title("Lamp")
+window.label("state", "The light is off")
+window.bar("warm", temp())
+window.button("on", "On")
+window.button("off", "Off")
+window.button("end", "Close")
+forever:
+    what = window.pressed()
+    if what == "end" or eof(): stop
+    if what == "on": led on
+    if what == "off": led off
+    window.label("state", "The light is " + what)
+    window.bar("warm", temp())
