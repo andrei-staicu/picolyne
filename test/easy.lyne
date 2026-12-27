@@ -1,0 +1,38 @@
+# small things that people who come from Python expect
+print("a", 2, "c", sep=", ")
+print("a", 0.5, sep="", end="|\n")
+print("x", end=";", sep="-")
+print()
+l = [3, 1, 2]
+print(sorted(l, reverse=True), sorted(l), l, sorted(v % 3 for v in l))
+print(sorted(["b", "C", "a"], reverse=true)[0], sorted({"y": 1, "x": 2}, reverse=true))
+record P:
+    name = ""
+    n = 0
+ps = [P("ann", 2), P("bob", 5), P("cid", 3)]
+for p in sorted(ps, key=n, reverse=true): print(p.name, end=" ")
+print(ps[0].name)
+print(int("ff", 16), int("0x1f", 16), int("101", 2), int("-7f", 16), int("012"), int("0x10"))
+print("k=v=w".split("=", 1), "a b  c d".split("", 2), "a,b,c".split(",", 0), "a,b,c".split(",", 5))
+print("one\ntwo\n\nthree\n".splitlines(), "".splitlines(), "x".splitlines(), len("a\n\n".splitlines()))
+print("hello".index("l"))
+t = '{"list": [4, 5], "s": "x"}'
+i = 0
+while json(t, "list.{i}", "") != "":
+    print(int(json(t, "list.{i}")) + 1, end=" ")
+    i += 1
+missing = json(t, "no.such", "?")
+missing += "!"
+print(missing, json(t, "s"), json(t, "s", "y"))
+for bad in range(4):
+    try:
+        if bad == 0: print("abc".index("z"))
+        if bad == 1: print(int("fg", 16))
+        if bad == 2: print(json(t, "q"))
+        if bad == 3: print(int("12", 2))
+    except e:
+        print(e)
+def last(s): return s.split(" ", 1)[1].splitlines()[0]
+print(last("a b c\nd"))
+exit()
+print("never")
