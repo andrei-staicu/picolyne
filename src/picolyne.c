@@ -839,7 +839,7 @@ static void look_at(const char *b, u32 n, const char *path)	/* until everything 
 	on_error = NULL; die("the kinds of the variables in this program cannot be found out", NULL);
 }
 static void names_first(void) { static sym lm[2]; lhead.m = lm; n_main = intern("main", 4); n_ret = intern("result", 6); }
-void pico_file(const char *path) { u32 n; char *b = whole(path, &n, NULL); if (!b) { file_ = NULL; die("cannot open @", path); } facts = NULL; dicts = NULL; mods = NULL; names_first(); look_at(b, n, path); }
+void pico_file(const char *path) { u32 n; char *b = whole(path, &n, NULL); if (!b) { file_ = NULL; die("cannot open @", path); } expect(n); facts = NULL; dicts = NULL; mods = NULL; names_first(); look_at(b, n, path); }
 /* ---- typing at it: every line is a program of its own, with the functions and variables of the ones before ---- */
 static char *told; static u32 ntold, rtold;	/* the functions, records and imports so far */
 static void tell(const char *s, u32 n) { if (ntold + n + 1 > rtold) { char *b; rtold = (ntold + n + 4096) & ~4095; b = mem(rtold); memcpy(b, told, ntold); told = b; } memcpy(told + ntold, s, n); ntold += n; }

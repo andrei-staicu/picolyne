@@ -24,7 +24,7 @@ void trees_since(void **m, int back) { if (!back) { m[0] = pool_; m[1] = (void *
 void die(const char *m, const char *nm)
 { if (on_error) on_error(); flush(); ofd = 2; if (file_ && !talk_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n');
   if (file_ && spot_) { const char *a = spot_, *q; while (a > from_ && a[-1] != '\n') a--; while (*a == ' ' || *a == '\t') a++; ps("    "); for (q = a; *q && *q != '\n' && *q != '\r' && q < a + 120; q++) pc(*q == '\t' ? ' ' : *q); ps("\n    "); for (q = a; q < spot_ && q < a + 120; q++) pc(' '); ps("^\n"); }
-  else if (file_ && !talk_) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
+  else if (file_ && !talk_ && strcmp(m, "out of memory")) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
   flush(); if (on_die) ofd = 1, on_die(); sys(NR_exit, 1); for (;;) ; }
 static name *names_[128];
 name *intern(const char *s, u32 n) { u32 h = n, i; name *p; for (i = 0; i < n; i++) h = h * 31 + s[i]; for (p = names_[h & 127]; p; p = p->next) if (p->h == h && !strncmp(p->s_, s, n) && !p->s_[n]) return p; p = mem(sizeof *p + n + 1); p->h = h; memcpy(p->s_, s, n); p->next = names_[h & 127]; return names_[h & 127] = p; }
@@ -32,6 +32,8 @@ char *whole(const char *path, u32 *n, u32 *room) { int fd = sys(NR_open, path, 0
 struct grow { u8 *p; u32 n, room; };
 static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = (g->room + g->room / 4 + 4096) & ~4095u; u8 *q; while (r < g->n + n) r += 4096; q = (u8 *)more_(r); memcpy(q, g->p, g->n); if (g->p) sys(NR_munmap, g->p, g->room); g->p = q; g->room = r; } }
 static struct grow T, D, R, F, L;		/* text, data, relocations, places to fill in, labels of a function */
+void expect(u32 n)	/* a program text of n bytes: room for its code in one piece, now that there still are large pieces. Without it, it grows as it can */
+{ u32 r = (n + n / 4 + 4095) & ~4095u; long q; if (r <= T.room || BADPTR(q = sys(NR_mmap2, 0, r, talk_ ? 7 : 3, 0x22, -1, 0))) return; memcpy((void *)q, T.p, T.n); if (T.p) sys(NR_munmap, T.p, T.room); T.p = (u8 *)q; T.room = r; }
 u32 nbss = 640; u8 *data_; u32 ndata;
 /* ---- types ---- */
 type *ptr_to(type *t) { type *p; if (t->ptr) return t->ptr; p = mem(sizeof *p); p->k = T_PTR; p->uns = 1; p->size = p->align = 4; p->of = t; return t->ptr = p; }
