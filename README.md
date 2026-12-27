@@ -61,28 +61,36 @@ The same text (`test/speed.lyne`, ten small jobs) on the same simulated board at
 
 | | PicoLyne | MicroPython 1.29 | with `@micropython.native` | PicoLyne is faster than MicroPython by |
 |---|---|---|---|---|
-| Mandelbrot set, fractions | 4 096 | 788 017 | 709 025 | 192 x |
-| `fib(18)`, 8361 calls | 867 | 51 862 | 35 569 | 60 x |
-| primes below 8192 | 1 870 | 97 757 | 49 264 | 52 x |
-| bubble sort of 150 numbers | 2 034 | 150 406 | 96 127 | 74 x |
-| 2000 fractions into a list, their average | 1 131 | 30 984 | 25 735 | 27 x |
-| matrix 12 x 12, lists in lists | 617 | 13 279 | 9 008 | 22 x |
-| dictionary with 1000 numbers, 3000 searches | 4 128 | 217 848 | 211 234 | 53 x |
-| a text grows by 500 pieces | 3 746 | 131 354 | 118 388 | 35 x |
-| `sort()` of 1000 numbers | 1 620 | 8 730 | 7 536 | 5 x |
-| counting words: split and dictionary | 2 080 | 7 502 | 7 047 | 4 x |
+| Mandelbrot set, fractions | 3 309 | 788 017 | 709 025 | 238 x |
+| `fib(18)`, 8361 calls | 577 | 51 862 | 35 569 | 90 x |
+| primes below 8192 | 1 583 | 97 757 | 49 264 | 62 x |
+| bubble sort of 150 numbers | 1 489 | 150 406 | 96 127 | 101 x |
+| 2000 fractions into a list, their average | 1 060 | 30 984 | 25 735 | 29 x |
+| matrix 12 x 12, lists in lists | 492 | 13 279 | 9 008 | 27 x |
+| dictionary with 1000 numbers, 3000 searches | 4 057 | 217 848 | 211 234 | 54 x |
+| a text grows by 500 pieces | 3 736 | 131 354 | 118 388 | 35 x |
+| `sort()` of 1000 numbers | 1 632 | 8 730 | 7 536 | 5 x |
+| counting words: split and dictionary | 2 003 | 7 502 | 7 047 | 4 x |
 
 How this was measured, so that you can judge it: both were run in the emulator rp2350js, not on a real chip, and the emulator does not count the waiting time for the flash. MicroPython 1.29.0 was built from its sources for `RPI_PICO2` with its normal settings, `test/speed.sh` types the program into it. PicoLyne's whole numbers have 32 bits and wrap around, MicroPython's grow; its fractions are 32 bits in both. `@micropython.viper` can be faster than `native` for whole numbers, but the program has to be written for it with types. MicroPython runs on many boards, has classes, exceptions of many kinds and a big library: if you need those, use it.
 
-Against C, on the same board (`test/bench.lyne`, `test/c/bench.c` in PicoLinux):
+Against C, the same eleven jobs written the way one writes them in each language (`test/versus.lyne`, `test/c/versus.c` in PicoLinux, run with `test/versus.sh`), best of three runs in microseconds:
 
-| Microseconds | PicoLyne | `cc` on the board | gcc -O2 |
-|---|---|---|---|
-| Mandelbrot set | 4 096 | 4 235 | 3 509 |
-| `fib(18)` | 867 | 896 | 553 |
-| primes below 8192 | 1 861 | 1 598 | 1 213 |
+| | PicoLyne | gcc -O2 | gcc -O3 | PicoLyne needs, of the time of -O2 |
+|---|---|---|---|---|
+| Mandelbrot set, 48 x 24 | 3 299 | 3 509 | 3 509 | 0.94 |
+| `fib(18)` | 577 | 648 | 648 | 0.89 |
+| primes below 8192 | 1 173 | 1 259 | 1 259 | 0.93 |
+| sum of 2000 fractions | 63 | 83 | 83 | 0.76 |
+| product of two lists of 2000 fractions | 80 | 83 | 84 | 0.96 |
+| CRC-16 of 256 numbers | 90 | 96 | 66 | 0.94 |
+| mean of neighbours in a list of 2000 | 170 | 177 | 136 | 0.96 |
+| Collatz, all numbers below 1000 | 3 507 | 3 231 | 3 100 | 1.09 |
+| bubble sort of 150 numbers | 1 381 | 1 236 | 1 236 | 1.12 |
+| matrix 16 x 16 in flat lists | 268 | 233 | 139 | 1.15 |
+| greatest common divisor, 59 x 59 pairs | 1 117 | 975 | 975 | 1.15 |
 
-PicoLyne checks every index and every division, the others do not.
+PicoLyne wins seven of them against `gcc -O2` and loses four: Collatz, bubble sort, the matrix and the greatest common divisor. `gcc -O3` is faster than PicoLyne in six of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not. These numbers come from the simulated board, too: its clock model was set after measurements on a real RP2350A, but the waiting time for the flash is not in it, and nothing here was measured on a real board yet.
 
 ### What it does not try to be
 Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. `4 / 2` prints `2`, and texts inside of a printed list have double quotes.
@@ -230,12 +238,16 @@ Files and the system: `read(file) write(file, text) append(file, text) exists(fi
 
 # Behind it
 ## How it works
-`src/picolyne.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `src/gen.c`, which `cc` uses too, writes Thumb-2 code. It finds out which variables are needed at the same time and shares the registers among the others, keeps address and length of a list in registers while a loop does not change it, and leaves out the check of an index that cannot be wrong. What programs have in common (`src/runtime.c` for texts, lists, pins and events) is in flash once, at a fixed place. When you type at `picolyne`, the same code goes to memory instead of a file and is called.
+`src/picolyne.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `src/gen.c`, which `cc` uses too, writes Thumb-2 code. It finds out which variables are needed at the same time and shares the registers among the others, keeps address and length of a list in registers while a loop does not change it, and leaves out the check of an index that cannot be wrong.
+
+Loops get most of the attention, in `src/facts.c` and `src/fast.c`. First the compiler finds out what is certain about the whole numbers of a function: a counter from 0 to 15 is never negative, `b` is not 0 inside of `while b:`. Corrections and questions that this makes needless go away. What comes out the same in every round is calculated once, before the loop. A counting loop is then made twice: one question in front of it tells whether every index in it will be right. If so, a copy without any checks runs, two or four rounds at a time; if not, the loop as it was written, which stops at the right line with the right message. At the end, loads move in front of calculations that would have to wait, and loops begin at addresses that the processor fetches in one go.
+
+What programs have in common (`src/runtime.c` for texts, lists, pins and events) is in flash once, at a fixed place. When you type at `picolyne`, the same code goes to memory instead of a file and is called.
 
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 150 KB for one of 350; one of 700 lines (25 KB) needs 220 KB and did not fit on the simulated board. A loop over a list of records or lists may add elements to that list, but should not take any away.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 150 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits on the simulated board. In a program of more than 12 000 characters only the smallest loops are made twice, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.
@@ -244,7 +256,7 @@ Everything is in this folder and has no other dependencies than a C compiler for
 - **A module** that others could use: a `.lyne` file with a comment at the top that says how. A driver for a sensor is a few lines with `i2c_read`.
 - **An error message** that did not help: add the program to `test/errors.txt` and write the message that you would have liked.
 - **A function for the runtime**: write it in `src/runtime.c`, add its name at the end of `libc/libc.def` in PicoLinux (never change the order), and a line in the table `builtin` of `src/picolyne.c`: name, function, kinds of the result and the arguments.
-- **Speed**: `test/bench.lyne` and `test/speed.lyne`; `src/gen.c` begins with an overview.
+- **Speed**: `test/versus.lyne`, `test/bench.lyne` and `test/speed.lyne`; `test/loops.py` compares random loops with python3, run it after every change; `src/gen.c` begins with an overview.
 
 Tests, on a computer with `qemu-arm` (see `test/pc.sh` in PicoLinux for the folder ROOT and the script RUN):
 
