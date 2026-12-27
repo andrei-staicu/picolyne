@@ -680,7 +680,7 @@ static void putmov(u8 *q, u32 v) { u32 save = T.n; T.n = q - T.p; { int d = q[3]
 static void reach(u8 *q, int o) { u32 sg = o < 0, j1 = !((o >> 23 & 1) ^ sg), j2 = !((o >> 22 & 1) ^ sg), a = 0xf000 | sg << 10 | (o >> 12 & 0x3ff), b = 0xd000 | j1 << 13 | j2 << 11 | (o >> 1 & 0x7ff); q[0] = a; q[1] = a >> 8; q[2] = b; q[3] = b >> 8; }	/* bl */
 static u32 start(sym *m)
 {
-	u32 s = T.n; fill(5, T.n, 0, NULL); movw(9, 0); movt(9, 0); rrr(8, 0, 9, 9, 10, 0, 0); movw(11, 0x0008); movt(11, 0x1016); h(0x4669);
+	u32 s = T.n; fill(5, T.n, 0, NULL); movw(9, 0); movt(9, 0); rrr(8, 0, 9, 9, 10, 0, 0); movw(11, 0x8008); movt(11, 0x1014); h(0x4669);
 	fill(3, T.n, 0, m); movw(0, 0); movt(0, 0); h(0x4478); w(0xf8db, 0xc000); h(0x4760); return s;
 }
 /* What was typed is called where it is. The program's part of the registers is set and put back here; Ctrl-C makes
@@ -689,10 +689,10 @@ __asm__(".text\n.syntax unified\n.thumb\n.thumb_func\nenter_: push {r4-r11, lr}\
 int enter_(u32 code, void *state, void *data, void *table, u32 arg);
 int perform(sym *m)	/* 1: something went wrong */
 {
-	static u32 *state; u32 i, *lib_ = (void *)0x10160008, sa[5] = { 0 }; int r;
+	static u32 *state; u32 i, *lib_ = (void *)0x10148008, sa[5] = { 0 }; int r;
 	if (!state) {
 #ifdef ONPC	/* the tests on a computer have no flash with the library in it */
-		int fd = sys(NR_open, "/lib/libc.bin", 0, 0); sys(NR_mmap2, 0x10160000, 0x20000, 7, 0x32, -1, 0); sys(NR_read, fd, 0x10160000, 0x20000); sys(NR_close, fd);
+		int fd = sys(NR_open, "/lib/libc.bin", 0, 0); sys(NR_mmap2, 0x10148000, 0x20000, 7, 0x32, -1, 0); sys(NR_read, fd, 0x10148000, 0x20000); sys(NR_close, fd);
 #endif
 		state = (u32 *)more_(4096); enter_(lib_[libindex("pl_begin")], state, D.p, lib_, (u32)environ); }
 	for (i = 0; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); u8 *q = T.p + p[1]; sym *f = (sym *)p[3]; if (p[0] == 2) putmov(q, p[2]); else if (p[0] == 3) putmov(q, f->off + 1 - (p[1] + 12)); else if (p[0] == 4) reach(q, f->off - (int)p[1] - 4); }
