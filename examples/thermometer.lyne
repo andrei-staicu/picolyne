@@ -8,5 +8,5 @@ every 1 min:
     append("/data/temperature.txt", time("%H:%M") + " {t:.1f}\n")
     print "{t:5.1f} C ", "#" * int(t)
     if len(values) > 60:
-        values.remove(0)
+        values.pop(0)
     print "last hour: {min(values):.1f} to {max(values):.1f}"

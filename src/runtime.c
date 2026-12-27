@@ -217,6 +217,52 @@ static void visitor(void)
 	b = need(max + 1); b[0] = 0; for (;;) { struct { int fd; short want, got; } w = { fd, 1, 0 }; if ((e = strstr(b, "\r\n\r\n"))) { if (!len) { for (q = b; q < e; q = strstr(q, "\r\n") + 2) if (!strncmp(q, "Content-", 8) && (q[8] | 32) == 'l') len = atoi(strchr(q, ':') + 1); } if (n >= (u32)(e + 4 - b) + len) break; } if (n == max || poll(&w, 1, 1000) <= 0 || (r = read(fd, b + n, max - n)) <= 0) { k = !e; break; } b[n += r] = 0; }
 	p = strchr(b, ' '); if (k || !p) { close(fd); free(b); return; } p++; q = p + strcspn(p, " \r"); if (*q) *q = 0; q = strchr(p, '?'); if (q) *q++ = 0; free(S->path); free(S->query); S->path = strdup(p); S->query = strdup(len && e ? e + 4 : q ? q : ""); free(b); S->conn = fd + 1;
 }
+/* ---- calls from and to other computers. A call has a number; for a caller that is the first field of a record in the
+ * list 'clients', the second one is the address. Each round of the events takes one line of one of them. ---- */
+#define LINE 512
+struct call { struct call *next; int id, fd, n, old; u8 client, told; char b[LINE]; };		/* fd -1: it is over, but there may be lines left; old: how many rounds ago */
+struct port { struct port *next; int port, fd; u32 last; };		/* fd -1: the board listens, and has to be asked */
+static struct call *callof(int id) { struct call *c; for (c = S->calls; c && c->id != id; c = c->next) ; return c; }
+static void over_(struct call *c) { if (c->fd >= 0) close(c->fd); c->fd = -1; }
+static struct call *newcall(int fd, int client) { struct call *c = need(sizeof *c), **q; memset(c, 0, 24); c->fd = fd; c->client = client; c->id = ++S->ncalls; SYS(221, fd, 4, 04002); for (q = &S->calls; *q; q = &(*q)->next) ; return *q = c; }
+static int whole_(struct call *c) { char *e = memchr(c->b, '\n', c->n); return e ? e - c->b + 1 : c->n >= LINE - 1 || c->fd < 0 ? c->n : 0; }	/* how much of what came is a line; one that never ends is cut */
+static void hearken(struct call *c) { int r; if (c->fd < 0 || c->n >= LINE - 1 || !waiting(c->fd)) return; r = read(c->fd, c->b + c->n, LINE - 1 - c->n); if (r > 0) c->n += r; else if (r == 0 || S->err != 11) over_(c); }
+static char *taken(struct call *c, int n) { char *p, *o; int k = n; if (k && c->b[k - 1] == '\n') k--; if (k && c->b[k - 1] == '\r') k--; p = bring(c->b, k); for (o = p; k--; o++) if ((u8)*o < 32 && *o != '\t') *o = ' '; memmove(c->b, c->b + n, c->n -= n); return p; }	/* nothing in it moves a cursor or ends the text too early */
+static void soon(int ms) { if (!S->rest || ms < S->rest) S->rest = ms; }
+static int *place(struct call *c) { struct list *l = S->clients; u32 i; for (i = 0; l && i < l->n; i++) { int *p = (int *)(l->p + i * ESIZE(l)); if (*p == c->id) return p; } return NULL; }
+static int plug(u16 *a, u32 ip, int port) { a[0] = 2; a[1] = port >> 8 | port << 8; memcpy(a + 2, &ip, 4); return syscall(281, 2, 1, 0, 0, 0, 0); }
+void *pl_client(struct list *l, int port, const void *zero, int line)	/* somebody calls: a new record, NULL: nobody */
+{
+	struct port *q; char who[32]; int fd = -1, *p; u16 a[8] = { 0 }; int n = 16; S->clients = l; for (q = S->ports; q && q->port != port; q = q->next) ;
+	if (!q) { if (port < 1 || port > 65535) { stop_(line, "a port is a number from 1 to 65535"); return NULL; } q = need(sizeof *q); q->next = S->ports; S->ports = q; q->port = port; q->last = millis() - 100; q->fd = plug(a, 0, port); if (q->fd >= 0) { int one = 1; syscall(294, q->fd, 1, 2, (long)&one, 4, 0); if (syscall(282, q->fd, (long)a, 16, 0, 0, 0) < 0 || SYS(284, q->fd, 5, 0) < 0) goto bad; } }
+	if (q->fd >= 0) { soon(1000); if (!waiting(q->fd) || (fd = syscall(285, q->fd, (long)a, (long)&n, 0, 0, 0)) < 0) return NULL; { u8 *b = (u8 *)(a + 2); snprintf32(who, 32, "%d.%d.%d.%d", b[0], b[1], b[2], b[3]); } }
+	else { if ((int)(millis() - q->last) < 100) { soon(100); return NULL; } fd = net_accept(port, who, 32, 0); if (fd == -1) goto bad; if (fd < 0) { q->last = millis(); soon(100); return NULL; } who[strcspn(who, " ")] = 0; }
+	soon(1); pl_addr(l, zero); p = (int *)(l->p + (l->n - 1) * ESIZE(l)); *p = newcall(fd, 1)->id; p[1] = (int)pl_own((char *)p[1], bring(who, strlen(who))); return p;
+bad:	stop_(line, S->err == 13 ? "port %d is below 1024: only root may answer there" : S->err == 98 ? "port %d is taken by another program" : S->err == 24 ? "port %d: at most three ports can be open at a time" : "port %d cannot be opened", port); return NULL;
+}
+static struct call *next_(int id, int clients)	/* the next call with a line; whoever had his turn goes to the end */
+{
+	struct call *c, **q, **z; for (q = &S->calls; (c = *q); q = &c->next) { if (clients ? !c->client : c->id != id) continue; hearken(c); if (!whole_(c)) continue; if (clients) { *q = c->next; for (z = &S->calls; *z; z = &(*z)->next) ; *z = c; c->next = NULL; } return c; } return NULL;
+}
+void *pl_spoke(char **line)	/* one of the callers has sent a line */
+{ struct call *c = next_(0, 1); void *p; soon(1000); if (!c) return NULL; if (!(p = place(c))) { over_(c); c->n = 0; return NULL; } *line = pl_own(*line, taken(c, whole_(c))); return p; }
+int pl_said(int id, char **line) { struct call *c = next_(id, 0); soon(1000); if (!c) return 0; *line = pl_own(*line, taken(c, whole_(c))); return 1; }
+void *pl_gone(void) { struct call *c; void *p; S->leaves = 1; for (c = S->calls; c; c = c->next) if (c->client && c->fd < 0 && !c->n && !c->told) { c->told = 1; if ((p = place(c))) return p; } return NULL; }
+int pl_over(int id) { struct call *c = callof(id); if (!c || c->told) return 0; hearken(c); if (c->fd >= 0 || c->n) return 0; return c->told = 1; }
+int pl_connect(const char *host, int port, int line)
+{
+	int fd, r; u16 a[8] = { 0 }; u8 ip[4] = { 127, 0, 0, 1 }; const char *s = T0(host); for (r = 0; r < 4 && isdigit((u8)*s); r++, s += *s == '.') ip[r] = strtol(s, (char **)&s, 10); { u32 w; memcpy(&w, ip, 4); fd = plug(a, w, port); }
+	if (fd < 0) fd = net_connect(T0(host), port); else if (syscall(283, fd, (long)a, 16, 0, 0, 0) < 0) close(fd), fd = -1;
+	if (fd < 0) { stop_(line, "nobody answers at %.40s, port %d", T0(host), port); return 0; } return newcall(fd, 0)->id;
+}
+static void tell(struct call *c, const char *t)	/* who does not listen for a second is not there any more */
+{ int n = pl_len(t), r, k = 0; while (n && c->fd >= 0) { r = write(c->fd, t, n); if (r > 0) { t += r; n -= r; k = 0; continue; } if ((r < 0 && S->err != 11) || k++ == 50) { over_(c); c->n = 0; return; } { struct { int fd; short want, got; } w = { c->fd, 4, 0 }; usleep(1000); poll(&w, 1, 20); } } }
+void pl_tell(int id, const char *t) { struct call *c = callof(id); if (c) tell(c, t); }
+void pl_tellall(struct list *l, const char *t) { u32 i; for (i = 0; i < l->n; i++) pl_tell(*(int *)(l->p + i * ESIZE(l)), t); }
+void pl_hangup(int id) { struct call *c = callof(id); if (c) over_(c), c->n = 0; }
+int pl_there(int id) { struct call *c = callof(id); if (!c) return 0; hearken(c); return c->fd >= 0 || c->n; }
+char *pl_hear(int id) { struct call *c = callof(id); int i, n; if (!c) return room_(0); fflush(NULL); for (i = 0; i < 200; i++) { hearken(c); if ((n = whole_(c))) return taken(c, n); if (c->fd < 0) break; { struct { int fd; short want, got; } w = { c->fd, 1, 0 }; poll(&w, 1, 50); } } return room_(0); }	/* the next line, "" after ten seconds or at the end */
+static void tidy(void) { struct call *c, **q; for (q = &S->calls; (c = *q); ) { if (c->fd < 0 && !c->n && (c->told || (c->client ? !S->leaves : c->old++ > 1))) { int *p = c->client ? place(c) : NULL; if (p) pl_del(S->clients, ((char *)p - S->clients->p) / ESIZE(S->clients), 0); *q = c->next; free(c); } else q = &c->next; } }
 /* ---- edges of pins: the chip remembers them, so none is missed while the program does something else ---- */
 #define EDGE(p) (*(volatile u32 *)(0x40028230 + ((p) >> 3) * 4))
 int pl_edge(int p, int kind, int line) { if (pl_pins(p, line) < 0) return 0; if (!(S->watch >> p & 1)) { S->watch |= 1u << p; pl_level(p, line); EDGE(p) = 12u << (p & 7) * 4; return 0; } return ((kind & 1 ? S->fell >> p : 0) | (kind & 2 ? S->rose >> p : 0)) & 1; }
@@ -257,7 +303,11 @@ char *pl_pick(const char *t, const char *path, const char *other, int line)	/* o
 }
 char *pl_json(const char *t, const char *path, int line) { return pl_pick(t, path, NULL, line); }
 void pl_rest(int polls)	/* after each round of the events: waits, but not longer than to the next one */
-{ struct { int fd; short want, got; } p[2]; int n = S->rest, k = 0; if (polls && (!n || n > 10)) n = UB ? 2 : 10; S->rest = 0; fflush(NULL); if (S->web > 0) p[k].fd = S->web - 1, p[k++].want = 1; if (S->tty && !S->eof) p[k].fd = 0, p[k++].want = 1; if (!S->conn) { if (k) poll(p, k, n); else usleep(n * 1000); } visitor(); edges(); }
+{
+	struct { int fd; short want, got; } p[20]; int n = S->rest, k = 0; struct call *c; struct port *o; if (polls && (!n || n > 10)) n = UB ? 2 : 10; S->rest = 0; fflush(NULL); if (S->web > 0) p[k].fd = S->web - 1, p[k++].want = 1; if (S->tty && !S->eof) p[k].fd = 0, p[k++].want = 1;
+	tidy(); for (o = S->ports; o && k < 6; o = o->next) if (o->fd >= 0) p[k].fd = o->fd, p[k++].want = 1; for (c = S->calls; c; c = c->next) { if (whole_(c) || c->fd < 0) n = 1; else if (k < 20) p[k].fd = c->fd, p[k++].want = 1; }
+	if (!S->conn) { if (k) poll(p, k, n); else usleep(n * 1000); } visitor(); edges();
+}
 int pl_pins(int p, int line) { if (p < 0 || p > 28 || (p > 22 && p < 26)) { pl_stop("the pin must be 0 to 22 or 26 to 28", line); return -1; } return p; }
 void pl_pin(int p, int how, int line) { if (pl_pins(p, line) < 0) return; if (how == 3) { gpio_mode(p, 2); return; } if (how == 4) { gpio_mode(p, 3); return; } if (how == 2) gpio_toggle(p); else gpio_write(p, how); if (!(R(0xd0000030) >> p & 1) || (R(0x40028004 + p * 8) & 31) != 5) gpio_mode(p, 1); }
 int pl_level(int p, int line) { if (pl_pins(p, line) < 0) return 0; if ((R(0x40028004 + p * 8) & 31) == 31) gpio_mode(p, 0); return gpio_read(p); }

@@ -1,0 +1,18 @@
+# 'or' between two texts is the first one that is not empty; everywhere else it is true or false
+name = ""
+l = ["a", ""]
+def f(x): return x or "none"
+print name or "nobody", l[0] or "b", l[1] or l[0], f(""), f("yes"), "" or "" or "c"
+x = name or l[0] + "z"
+name = name or "Ann"
+name = name or "Bob"
+print x, name, len("" or name)
+if "" or name: print "yes"
+if not ("" or l[1]): print "no"
+print 0 or 5, 0 or "x", name == "Ann" or name == "Bob", (name or "x")[0]
+d = {}
+d["k"] = l[1] or name
+l.append(d["k"] or "q")
+print d, l
+while name or "": name = name[1:]
+print "[{name or '-'}]"

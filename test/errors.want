@@ -169,3 +169,29 @@ e55.lyne:1: error: there is no nothere.lyne beside this program, in /usr/local/l
 e58.lyne:1: error: there is no 'match': use 'if' and 'elif'
     match 3:
     ^
+e59.lyne:1: error: there is no 'when client on PORT:' in this program
+    when line from client: print line
+                   ^
+e60.lyne:1: error: there is no 'when client on PORT:' in this program
+    when client leaves: print 1
+         ^
+line 1: a port is a number from 1 to 65535
+e62.lyne:1: error: this needs a client or what connect(..) gave
+    when client on 7000: print "x" to "y"
+                                         ^
+e63.lyne:2: error: a client has its own 'id' already
+    id = 5
+    ^
+e64.lyne:3: error: this record has two fields 'x'
+    x = 6
+    ^
+e65.lyne:1: error: fields of a client stand under 'record Client:', there is no 'name'
+    when client on 7000: print client.name
+                                      ^
+e66.lyne:1: error: a ':' is missing here, or something is wrong before it
+    when client on 7000 print 5
+                        ^
+line 1: nobody answers at 127.0.0.1, port 7999
+e68.lyne:3: error: 'line' is a whole number and cannot also be a text
+    when line from client: print line
+         ^
