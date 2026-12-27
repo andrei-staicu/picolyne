@@ -98,10 +98,15 @@ static void straight(node *e)
 	for (i = 0; i < copies_; i++) { sym *t = copy_[i]->a->s, *x = copy_[i]->b->s; int k; node *z; if (gets(e->op == N_ASSIGN ? e->b : e, x)) continue; who_ = t; here_ = 0; each(e, mention); k = here_; here_ = 0; all(whole_f, mention); if (k != here_) continue; times_ = 0; all(whole_f, given_); if (times_ != 1) continue;
 		z = var(x); z->line = copy_[i]->line; turned(copy_[i], z); who_ = t; in_place = x; each(e, swap_); }
 }
+static void direct(node *n, int before)	/* (r = x, r), and nobody else wants r: x */
+{
+	node *l, **p; if (before || n->op != N_COMMA || n->b->op != N_VAR || !plain(n->b)) return; for (p = &n->a; (*p)->op == N_COMMA; p = &(*p)->b) ; l = *p; if (l->op != N_ASSIGN || plain(l->a) != n->b->s || l->b->t != n->t) return;
+	who_ = n->b->s; here_ = 0; all(whole_f, mention); if (here_ != 2) return; n->b = l->b; if (p == &n->a) turned(n, n->b); else for (p = &n->a; ; p = &(*p)->b) if ((*p)->b == l) { *p = (*p)->a; break; }
+}
 static void straighten(node *n, int before) { if (before && (n->op == S_EXPR || n->op == S_RET)) straight(n->a); if (before && (n->op == S_IF || n->op == S_LOOP)) straight(n->c); }
 static void facts(node *body)
 {
 	int i; whole_f = body; nstep_ = 0; all(body, begin_); steps(body, NULL); do { news_ = 0; all(body, doubt); } while (news_);
 	for (i = 2; i < 5; i++) times_ = i, all(body, narrow);
-	all(body, simpler); all(body, simpler); nnz_ = 0; nonzero(body); all(body, straighten);
+	all(body, simpler); all(body, simpler); nnz_ = 0; nonzero(body); all(body, straighten); all(body, direct);
 }

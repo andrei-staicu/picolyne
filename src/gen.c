@@ -383,7 +383,7 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 				if (n->t->k != T_FLOAT && isfl(n->a)) { x = fopnd(n->a, fs, d); vone(n->t->uns && n->t->size == 4 ? 0xeebc : 0xeebd, 0xc0, fs, x); vout(out, fs); extend(out, out, n->t); return; }
 		if (wider(n)) { gen(n->a, d, out); return; }
 		x = opnd(n->a, d); extend(out, x, n->t); return;
-	case N_COMMA: idle_ = 1; gen(n->a, d, d); idle_ = idle; gen(n->b, d, out); idle_ = 0; return;
+	case N_COMMA: if (n->a->op != N_VAR && n->a->op != N_NUM) idle_ = 1, gen(n->a, d, d); idle_ = idle; gen(n->b, d, out); idle_ = 0; return;
 	case N_NEG: x = opnd(n->a, d); imm(14, 0, x, out, 0); return;
 	case N_CHECK:	/* a, which has to be below b; the helper keeps all registers, so this is no call for the others */
 		if (need(n->b) > 3 - d) { y = opnd(n->b, d); x = opnd(n->a, y == d ? d + 1 : d); } else { x = opnd(n->a, d); y = opnd(n->b, x == d ? d + 1 : d); }
