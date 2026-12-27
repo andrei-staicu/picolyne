@@ -253,3 +253,6 @@ Tests, on a computer with `qemu-arm` (see `test/pc.sh` in PicoLinux for the fold
     test/board.lyne                   # pins, I2C, serial port and lights, on a board or the simulated one
 
 `editor/` has the colours for VS Code: copy the folder to `~/.vscode/extensions/picolyne`.
+
+## Author
+PicoLyne is created by [Andrei-Alexandru Staicu](https://github.com/andrei-staicu), as the language of PicoLinux.
