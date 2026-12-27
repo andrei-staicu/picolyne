@@ -1,0 +1,126 @@
+# The same jobs as test/c/versus.c, written the way one writes them in each language; time in microseconds.
+def mandel():
+    n = 0
+    for y in range(24):
+        for x in range(48):
+            cr = x / 16 - 2
+            ci = y / 12 - 1
+            a = 0.0
+            b = 0.0
+            k = 0
+            while k < 50:
+                t = a * a - b * b + cr
+                b = 2 * a * b + ci
+                a = t
+                if a * a + b * b > 4: break
+                k += 1
+            n += k
+    return n
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+def sieve(s):
+    n = 0
+    for i in range(2, 8192):
+        if s[i]:
+            n += 1
+            k = i + i
+            while k < 8192:
+                s[k] = 0
+                k += i
+    return n
+def bubble(l):
+    for i in range(len(l)):
+        for j in range(len(l) - 1):
+            if l[j] > l[j + 1]:
+                t = l[j]
+                l[j] = l[j + 1]
+                l[j + 1] = t
+    return l[0] + l[75] + l[149]
+def total(l):
+    t = 0.0
+    for v in l: t += v * 0.5
+    return t
+def dot(a, b):
+    t = 0.0
+    for i in range(len(a)): t += a[i] * b[i]
+    return t
+def matrix(a, b, c):
+    for i in range(16):
+        for j in range(16):
+            t = 0
+            for k in range(16): t += a[i * 16 + k] * b[k * 16 + j]
+            c[i * 16 + j] = t
+    return c[17]
+def collatz():
+    best = 0
+    for i in range(1, 1000):
+        n = i
+        k = 0
+        while n != 1:
+            n = n // 2 if n % 2 == 0 else 3 * n + 1
+            k += 1
+        if k > best: best = k
+    return best
+def crc(l):
+    c = 0xffff
+    for v in l:
+        c ^= v
+        for b in range(8):
+            if c & 1: c = c >> 1 ^ 0xa001
+            else: c = c >> 1
+    return c
+def gcds():
+    s = 0
+    for i in range(1, 60):
+        for j in range(1, 60):
+            a = i
+            b = j
+            while b:
+                t = a % b
+                a = b
+                b = t
+            s += a
+    return s
+def smooth(a, b):
+    for i in range(1, len(a) - 1): b[i] = (a[i - 1] + a[i] * 2 + a[i + 1]) / 4
+    return b[500]
+def show(name, us, r): print "{name:<8} {us:7} {r}"
+f = [i * 0.25 for i in range(2000)]
+g = [i * 0.5 for i in range(2000)]
+flags = list(8192, 1)
+m = [i % 17 for i in range(256)]
+o = list(256, 0)
+l = [(i * 7919) % 1009 for i in range(150)]
+t = micros()
+r = mandel()
+show("mandel", micros() - t, r)
+t = micros()
+r = fib(18)
+show("fib", micros() - t, r)
+t = micros()
+r = sieve(flags)
+show("sieve", micros() - t, r)
+t = micros()
+r = bubble(l)
+show("bubble", micros() - t, r)
+t = micros()
+q = total(f)
+show("total", micros() - t, q)
+t = micros()
+q = dot(f, g)
+show("dot", micros() - t, q)
+t = micros()
+r = matrix(m, m, o)
+show("matrix", micros() - t, r)
+t = micros()
+r = collatz()
+show("collatz", micros() - t, r)
+t = micros()
+r = crc(m)
+show("crc", micros() - t, r)
+t = micros()
+r = gcds()
+show("gcd", micros() - t, r)
+t = micros()
+q = smooth(f, g)
+show("smooth", micros() - t, q)

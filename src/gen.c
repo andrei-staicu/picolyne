@@ -127,6 +127,7 @@ node *binary(int op, node *a, node *b)
 	t = a->t->k == T_FLOAT || b->t->k == T_FLOAT ? &t_float : a->t->uns || b->t->uns ? &t_uint : &t_int;
 	if (op == N_SHL || op == N_SHR) { t = a->t; if (t->k == T_PTR || b->t->k == T_FLOAT) die("this needs whole numbers", NULL); } else { a = cast(a, t); b = cast(b, t); }
 	if (t->k == T_FLOAT && (op == N_MOD || (op >= N_AND && op <= N_SHR))) die("this needs whole numbers", NULL);
+	if ((op == N_SHL || op == N_SHR) && b->op == N_NUM && (u32)b->v > 31) { a = binary(op, a, number(31, &t_int)); if (op == N_SHR && !t->uns) return a; b = number(1, &t_int); }	/* nothing stays, as with an amount that is only known later */
 	if (a->op == N_NUM && b->op == N_NUM) {
 		int x = a->v, y = b->v, r = 0; u32 ux = x, uy = y; float fx = fl(x), fy = fl(y);
 		if (t->k == T_FLOAT) switch (op) { case N_ADD: return real(fx + fy); case N_SUB: return real(fx - fy); case N_MUL: return real(fx * fy); case N_DIV: return real(fx / fy); case N_LT: r = fx < fy; break; case N_LE: r = fx <= fy; break; case N_GT: r = fx > fy; break; case N_GE: r = fx >= fy; break; case N_EQ: r = fx == fy; break; case N_NE: r = fx != fy; break; }
@@ -136,6 +137,7 @@ node *binary(int op, node *a, node *b)
 		case N_LT: r = t->uns ? ux < uy : x < y; break; case N_LE: r = t->uns ? ux <= uy : x <= y; break; case N_GT: r = t->uns ? ux > uy : x > y; break; case N_GE: r = t->uns ? ux >= uy : x >= y; break; case N_EQ: r = x == y; break; case N_NE: r = x != y; break; }
 		return number(r, rel ? &t_int : t);
 	}
+	if (t->k == T_FLOAT && op == N_DIV && b->op == N_NUM && !(b->v & 0x7fffff) && (b->v >> 23 & 255) > 1 && (b->v >> 23 & 255) < 253) op = N_MUL, b = real(1 / fl(b->v));	/* by a power of two: the same result in a fourteenth of the time */
 	if (t->k != T_FLOAT) {
 		if (a->op == N_NUM && (op == N_ADD || op == N_MUL || op == N_AND || op == N_OR || op == N_XOR || op == N_EQ || op == N_NE)) n = a, a = b, b = n;
 		if (b->op == N_NUM) {
@@ -271,8 +273,9 @@ static int need(node *n)
 	if (r > 4) r = 4;
 	n->need = (n->need & 128) | (r + 1); return r;
 }
+static int idle_;	/* nobody wants the result of this assignment */
 static void gen(node *n, int d, int out); static void branch(node *n, int l, int yes, int d);
-static int opnd(node *n, int d) { n = strip(n); if (inreg(n)) return n->s->reg; if (n->op == N_ADDR && n->a->op == N_VAR && n->a->s->glob && n->a->s->reg && !n->a->v) return n->a->s->reg; gen(n, d, d); return d; }
+static int opnd(node *n, int d) { n = strip(n); if (n->op == N_ASSIGN && heads_ && inreg(n->a) && !isfl(n)) { idle_ = 1; gen(n, d, d); idle_ = 0; return n->a->s->reg; } if (inreg(n)) return n->s->reg; if (n->op == N_ADDR && n->a->op == N_VAR && n->a->s->glob && n->a->s->reg && !n->a->v) return n->a->s->reg; gen(n, d, d); return d; }
 static void lib(const char *s) { int i = libindex(s); if (i < 0) die("the library has no '@'", s); w(0xf8db, 0xc000 | i * 4); h(0x47e0); }	/* ldr r12, [r11, #]; blx r12 */
 static void where(sym *s, int v, int d)	/* the address of a variable */
 { if (s->glob && s->reg) addi(d, s->reg, v); else if (s->glob) { if (s->kind == K_VAR && !s->def && !s->bss) reserve(s, 1); if (s->bss) { fill(2, T.n, s->off + v, NULL); movw(d, 0); movt(d, 0); rrr(8, 0, d, d, 10, 0, 0); } else addi(d, 10, s->off + v); } else { v += s->off + sunk; if (d < 8 && v >= 0 && v < 1024 && !(v & 3)) h(0xa800 | d << 8 | v >> 2); else addi(d, 13, v); } }
@@ -294,9 +297,9 @@ static int fs;
 static void vop(u32 a, u32 b, int d, int n, int m) { w(a | (d & 1) << 6 | n >> 1, 0xa00 | (d >> 1) << 12 | b | VN(n) | VM(m)); }	/* vop(0xee30, 0, ..): d = n + m */
 static void vone(u32 a, u32 b, int d, int m) { w(a | (d & 1) << 6, 0xa00 | (d >> 1) << 12 | b | VM(m)); }
 static void vin(int s, int r) { w(0xee00 | s >> 1, r << 12 | 0xa10 | VN(s)); } static void vout(int r, int s) { w(0xee10 | s >> 1, r << 12 | 0xa10 | VN(s)); }
-static void vmem(int load, int s, struct ad *a, int d) { if (a->idx >= 0) { rrr(8, 0, 12, a->base, a->idx, a->sh, 0); a->base = 12; a->off = 0; } else if (a->off < 0 || a->off > 1020 || a->off & 3) { addi(12, a->base, a->off); a->base = 12; a->off = 0; } (void)d; w(0xed80 | load << 4 | (s & 1) << 6 | a->base, (s >> 1) << 12 | 0xa00 | a->off >> 2); done_(a, 3 + load, NULL, s); }
+static void vmem(int load, int s, struct ad *a, int d) { if (a->idx >= 0) { rrr(8, 0, 12, a->base, a->idx, a->sh, 0); a->base = 12; a->off = 0; } else if (a->off < -1020 || a->off > 1020 || a->off & 3) { addi(12, a->base, a->off); a->base = 12; a->off = 0; } (void)d; w((a->off < 0 ? 0xed00 : 0xed80) | load << 4 | (s & 1) << 6 | a->base, (s >> 1) << 12 | 0xa00 | (a->off < 0 ? -a->off : a->off) >> 2); done_(a, 3 + load, NULL, s); }
 static void fgen(node *n, int s, int d, int out);
-static int fopnd(node *n, int s, int d) { if (isvf(n)) return n->s->freg; fgen(n, s, d, s); return s; }
+static int fopnd(node *n, int s, int d) { if (n->op == N_ASSIGN && heads_ && isvf(n->a)) { fgen(n, s, d, n->a->s->freg); return n->a->s->freg; } if (isvf(n)) return n->s->freg; fgen(n, s, d, s); return s; }
 static int weigh(node *n) { int a, b; if (!isfl(n) || n->op < N_ADD || n->op > N_DIV) return isfl(n) && (n->op == N_NEG) ? weigh(n->a) : 1; a = weigh(n->a); b = weigh(n->b); return a == b ? a + 1 : a > b ? a : b; }
 static void fpair(node *a, node *b, int s, int d, int *x, int *y)	/* both sides of an operation; what calls something goes first */
 {
@@ -312,7 +315,7 @@ static void fgen(node *n, int s, int d, int out)	/* a fraction into register out
 	case N_NUM: { u32 v = n->v, e = v >> 25 & 63; if (!(v & 0x7ffff) && (e == 32 || e == 31)) { v = (v >> 24 & 0x80) | (v >> 19 & 0x7f); w(0xeeb0 | (out & 1) << 6 | v >> 4, (out >> 1) << 12 | 0xa00 | (v & 15)); } else { con(12, v); vin(out, 12); } break; }
 	case N_VAR: if (n->s->freg) { if (n->s->freg != out) vone(0xeeb0, 0x40, out, n->s->freg); break; } if (inreg(n)) { vin(out, n->s->reg); break; } /* fall through */
 	case N_DEREF: address(n, d, &a); vmem(1, out, &a, d); break;
-	case N_ADD: case N_SUB: case N_MUL: case N_DIV: fpair(n->a, n->b, s, d, &x, &y); vop(n->op == N_MUL ? 0xee20 : n->op == N_DIV ? 0xee80 : 0xee30, n->op == N_SUB ? 0x40 : 0, out, x, y); break;
+	case N_ADD: case N_SUB: case N_MUL: case N_DIV: if (n->op == N_MUL && (n->a->op == N_NUM ? n->a : n->b)->op == N_NUM && (n->a->op == N_NUM ? n->a : n->b)->v == 0x40000000) { x = fopnd(n->a->op == N_NUM ? n->b : n->a, s, d); vop(0xee30, 0, out, x, x); break; } fpair(n->a, n->b, s, d, &x, &y); vop(n->op == N_MUL ? 0xee20 : n->op == N_DIV ? 0xee80 : 0xee30, n->op == N_SUB ? 0x40 : 0, out, x, y); break;
 	case N_NEG: x = fopnd(n->a, s, d); vone(n->v == 2 ? 0xeeb0 : 0xeeb1, n->v ? 0xc0 : 0x40, out, x); break;
 	case N_CAST: if (isfl(n->a)) { fgen(n->a, s, d, out); break; } if (n->v) { x = opnd(n->a, d); vin(out, x); break; } x = opnd(n->a, d); vin(s, x); vone(0xeeb8, n->a->t->uns && n->a->t->size == 4 ? 0x40 : 0xc0, out, s); break;
 	case N_COMMA: gen(n->a, d, d); fgen(n->b, s, d, out); break;
@@ -338,9 +341,11 @@ static int compare(node *n, int d)	/* sets the flags; returns the condition */
 	}
 	return n->v ? uc[op - N_LT] : sc[op - N_LT];
 }
+static int bits_(node *n, int d)	/* x & constant: only the flags are wanted */
+{ int x, m; n = strip(n); if (n->op != N_AND || n->b->op != N_NUM || (m = modimm(n->b->v)) < 0) return 0; x = opnd(n->a, d); imm(0, 1, x, 15, m); return 1; }
 static void branch(node *n, int l, int yes, int d)	/* goes to l when n is true (yes) or false */
 {
-	int c, m;
+	int c, m; if ((n->op == N_EQ || n->op == N_NE) && n->b->op == N_NUM && !n->b->v && !isfl(n->a) && bits_(n->a, d)) { jump(l, (n->op == N_EQ) == yes ? 0 : 1); return; } if (!isfl(n) && bits_(n, d)) { jump(l, yes ? 1 : 0); return; }
 	switch (n->op) {
 	case N_NUM: if (!!n->v == yes) jump(l, 14); return;
 	case N_NOT: branch(n->a, l, !yes, d); return;
@@ -356,7 +361,6 @@ static void statement(node *n);	/* fail_: where it goes on when something fails 
 static void failed(void) { w(0xf8d9, 0xc000 | FAILED); imm(13, 1, 12, 15, 0); }	/* ldr r12, [r9, #]; cmp r12, #0 */
 static void bail(void) { struct cold *c; if (!sunk) { jump(fail_, 1); return; } c = tmp_(sizeof *c); c->in = label(); c->back = -1; c->sunk = sunk; c->to = fail_; c->next = cold; cold = c; jump(c->in, 1); }
 static void given(void) { if (trying_) { if (sunk) addi(13, 13, sunk); jump(fail_, 14); } }
-static int idle_;	/* nobody wants the result of this assignment */
 static void gen(node *n, int d, int out)	/* the value of n in register out; r0..r(d-1) are kept */
 {
 	struct ad a; int x, y, m, l, idle = idle_; idle_ = 0; if (n->line) line_ = n->line;
@@ -370,7 +374,7 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 		if (n->t->k == T_STRUCT) { node *f = n->a, *t = n->b; if (f->op == N_VAR && t->op == N_VAR) where(t->s, t->v, 1), where(f->s, f->v, 0); else { if (t->op == N_VAR) where(t->s, t->v, 0); else { gen(t->a, 0, 0); if (t->v) addi(0, 0, t->v); } push(0); if (f->op == N_VAR) where(f->s, f->v, 0); else { gen(f->a, 0, 0); if (f->v) addi(0, 0, f->v); } pop(1); } con(2, n->t->size); lib("memcpy"); return; }
 		if (isvf(n->a)) { fgen(n->b, fs, d, n->a->s->freg); if (!idle) vout(out, n->a->s->freg); return; }
 		if (isfl(n) && need(n->b) < 4 && (n->a->op == N_VAR || need(n->a->a) < 4) && !(n->b->op == N_NUM && idle) && !inreg(n->a)) { int k = fs; x = fopnd(n->b, fs, d); if (x == fs) fs++; address(n->a, d, &a); vmem(0, x, &a, d); fs = k; if (!idle) vout(out, x); return; }
-		if (inreg(n->a)) { x = n->a->s->reg; gen(n->b, d, x); if (n->b->t->size > n->t->size) extend(x, x, n->t); mov(out, x); return; }
+		if (inreg(n->a)) { x = n->a->s->reg; gen(n->b, d, x); if (n->b->t->size > n->t->size) extend(x, x, n->t); if (!idle) mov(out, x); return; }
 		if (n->a->op == N_VAR) { int o = out < 4 ? out : d; gen(n->b, d, o); address(n->a, o == d ? d + 1 : d, &a); access(0, n->t, o, &a); if (!idle) mov(out, o); return; }
 		if (need(n->a->a) > 3 - d) { gen(n->a->a, 0, 0); if (n->b->op == N_NUM) { con(1, n->b->v); mov(12, 0); } else { push(0); gen(n->b, 0, 1); pop(12); } if (n->a->v < -255 || n->a->v > 4095) addi(12, 12, n->a->v), a.off = 0; else a.off = n->a->v; a.base = 12; a.idx = -1; a.c = NULL; access(0, n->t, 1, &a); if (!idle) mov(out, 1); return; }
 		x = opnd(n->b, d); address(n->a, x == d ? d + 1 : d, &a); access(0, n->t, x, &a); if (!idle) mov(out, x); return;
@@ -412,6 +416,13 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 		return; }
 	}
 	/* the calculations */
+	if (n->op == N_MUL && n->b->op == N_NUM && !isfl(n)) { int v = n->b->v, k; if ((k = log2_(v - 1)) > 0 || (k = log2_(v + 1)) > 1) { x = opnd(n->a, d); rrr(log2_(v - 1) > 0 ? 8 : 14, 0, out, x, x, k, 0); return; } }	/* x + (x << k), (x << k) - x */
+	if (n->op == N_ADD && n->b->op != N_NUM && !isfl(n)) {	/* two things in one instruction, when one side is there already */
+		node *p = n->a, *q = strip(n->b); if (!inreg(strip(p))) p = strip(n->a), q = n->b;
+		if (inreg(strip(q))) { node *z = p; p = q; q = z; } p = strip(p);
+		if (inreg(p) && q->op == N_SHL && q->b->op == N_NUM && need(q->a) < 4 - d) { x = opnd(q->a, d); rrr(8, 0, out, p->s->reg, x, q->b->v & 31, 0); return; }
+		if (inreg(p) && q->op == N_MUL && q->b->op != N_NUM && need(q->a) <= 3 - d && need(q->b) <= 2 - d) { x = opnd(q->a, d); y = opnd(q->b, x == d ? d + 1 : d); w(0xfb00 | x, p->s->reg << 12 | out << 8 | y); return; }
+	}
 	if (small(n->b, n->op)) {
 		int v = n->b->v; x = opnd(n->a, d);
 		switch (n->op) {
@@ -436,6 +447,7 @@ int nuser; static int brk_, cont_, ret_, quick_; static u32 saved_;	/* quick_: l
 static void ending(void);
 static void home_(node *a, int last)	/* return a */
 { if (a && a->op == N_COND) { int l = label(); branch(a->c, l, 0, 0); home_(a->a, 0); here(l); home_(a->b, last); return; } if (a) gen(a, 0, 0); if (last) return; if (quick_) ending(); else jump(ret_, 14); }
+static int lone(node *n) { while (n && !n->next && n->op == S_BLOCK) n = n->a; return n && !n->next ? n->op : 0; }	/* the only statement in there */
 static void statement(node *n)
 {
 	for (; n; n = n->next) {
@@ -443,7 +455,7 @@ static void statement(node *n)
 		switch (n->op) {
 		case S_BLOCK: statement(n->a); break;
 		case S_EXPR: { node *e = unused(n->a); idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; break; }
-		case S_IF: l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
+		case S_IF: if (!n->b && lone(n->a) == S_BREAK && brk_ >= 0) { branch(n->c, brk_, 1, 0); break; } if (!n->b && lone(n->a) == S_CONT && cont_ >= 0) { branch(n->c, cont_, 1, 0); break; } l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
 		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
 		case S_DO: brk_ = label(); cont_ = label(); l = label(); here(l); statement(n->a); here(cont_); branch(n->c, l, 1, 0); here(brk_); break;
 		case S_RET: home_(n->a, n->v); if (!n->v) while (n->next && (n->next->op == S_RET || n->next->op == S_EXPR)) n = n->next; break;	/* what follows is never reached */
@@ -471,10 +483,11 @@ static void note(node *n, int before)	/* bit 7 of need: something is assigned in
 	if (before) { n->need = 0; if (n->op == S_LABEL || n->op == S_CASE) lab_[n->v].w[0] = 1; if (n->op == S_GOTO && lab_[n->v].w[0]) wild = 1; return; }
 	if ((n->op == N_ASSIGN && ix(n->a)) || n->op == N_STM || (n->a && n->a->need) || (n->c && n->c->need)) n->need = 128; if (n->b && n->op != N_CALL && n->b->need) n->need = 128; if (n->op == N_CALL) { node *p; for (p = n->b; p; p = p->next) if (p->need) n->need = 128; }
 }
-static struct set *into_; static void mention(node *n, int before) { int i; if (before && (i = ix(n))) put_(into_, i - 1); }
-static void uses(node *n, struct set *s) { struct set *k = into_; into_ = s; each(n, mention); into_ = k; }
 static int still(node *n) { return !n || (n->op != N_ASSIGN && n->op != N_CALL && n->op != N_COMMA && n->op != N_CHECK && n->op != N_NOZERO && n->op != N_STM && still(n->a) && still(n->b) && still(n->c)); }
-static void lives(node *n, struct set *l);
+static void lives(node *n, struct set *l); static void live(node *n, struct set *l);
+static void uses(node *n, struct set *s) { struct set t; int r = rec_; memset(&t, 0, sizeof t); rec_ = 0; live(n, &t); rec_ = r; join(s, &t); }	/* what has to be there before n; not what it makes for itself */
+static void waits(node *n, struct set *s)	/* (h = x) as one side of a calculation is read from the register of h later, even when nobody else reads h */
+{ if (!n) return; if (n->op == N_ASSIGN) { int i = ix(n->a); if (i) put_(s, i - 1); } else if (n->op == N_DEREF || n->op == N_ADD || n->op == N_SUB || n->op == N_SHL || n->op == N_CAST || n->op == N_CHECK || n->op == N_NOZERO) waits(n->a, s), waits(n->b, s); else if (n->op == N_COMMA) waits(n->b, s); }
 static void live(node *n, struct set *l)	/* l: what is needed after n; becomes what is needed before */
 {
 	static const u16 wt[] = { 1, 8, 64, 512 }; int i; struct set t; if (!n) return;
@@ -488,10 +501,10 @@ static void live(node *n, struct set *l)	/* l: what is needed after n; becomes w
 	case N_STM: live(n->b, l); lives(n->a, l); return;
 	case N_CHECK: case N_NOZERO: if (trying_) join(l, &fails_); break;
 	case N_CALL: if (n->v & 256) join(l, &fails_);
-		if (n->need & 128) { node *p, *q; struct set k = around; for (p = n->b; p; p = p->next) { around = k; for (q = n->b; q; q = q->next) if (q != p) uses(q, &around); uses(n->a, &around); live(p, l); } around = k; }
+		if (n->need & 128 && rec_) { node *p, *q; struct set k = around; for (p = n->b; p; p = p->next) { around = k; for (q = n->b; q; q = q->next) if (q != p) uses(q, &around), waits(q, &around); uses(n->a, &around); live(p, l); } around = k; }
 		else { node *p; for (p = n->b; p; p = p->next) live(p, l); } live(n->a, l); return;
 	}
-	if (n->a && n->b && (n->need & 128)) { struct set k = around; uses(n->a, &around); live(n->b, l); around = k; uses(n->b, &around); live(n->a, l); around = k; }	/* one side waits in its register while the other one is calculated */
+	if (n->a && n->b && (n->need & 128) && rec_) { struct set k = around; uses(n->a, &around); waits(n->a, &around); live(n->b, l); around = k; uses(n->b, &around); waits(n->b, &around); live(n->a, l); around = k; }	/* one side waits in its register while the other one is calculated */
 	else { live(n->b, l); live(n->a, l); }
 }
 static void live1(node *n, struct set *l)
@@ -500,7 +513,7 @@ static void live1(node *n, struct set *l)
 	switch (n->op) {
 	case S_BLOCK: lives(n->a, l); return;
 	case S_EXPR: e = n->a; if (rec_ && !wild && e->op == N_ASSIGN && (i = ix(e->a)) && !in_(l, i - 1) && still(e->b)) { n->op = S_BLOCK; n->a = NULL; return; } live(e, l); return;	/* nobody reads it any more */
-	case S_IF: t = *l; lives(n->a, &t); lives(n->b, l); join(l, &t); live(n->c, l); return;
+	case S_IF: t = *l; lives(n->a, &t); i = deep; if (n->v && deep) deep--; lives(n->b, l); deep = i; join(l, &t); live(n->c, l); return;	/* v: the slow copy of a loop */
 	case S_LOOP: case S_DO: {
 		struct set after = *l, in, top; memset(&in, 0, sizeof in); deep++; brks = after;
 		for (i = 0; i < 2; i++) { rec_ = r && i; if (n->c && !(n->c->op == N_NUM && n->c->v)) { top = after; join(&top, &in); live(n->c, &top); } else top = in; *l = top; if (n->op == S_LOOP) lives(n->b, &top); conts = top; lives(n->a, &top); if (talk_) join(&top, &fails_); in = top; }
@@ -539,7 +552,7 @@ static u32 share(sym *params, node *body, int va, int *nf)
 /* ---- lists in loops: address and length are read once when nothing in the loop can change them ---- */
 static int spoiled; static sym *marked;
 static void find(node *n, int before) { if (!before) return; if (n->op == N_CALL && !n->s) spoiled = 1; if (n->op == N_ASSIGN && n->a->op == N_VAR && n->a->s->ix < 200) { sym *s = n->a->s; if (!s->ix++) s->up = marked, marked = s; } }
-static struct { sym *s; int from, plus; sym *len; int any; } up_; static struct { sym *base, *h; int off; } held[8]; static int nheld;
+static struct { sym *s; int from, plus; sym *len; int any; } up_; static struct { sym *base, *h; int off; node *e; } held[24]; static int nheld;
 static sym *lengthof(node *n) { return n->op == N_HEAD && n->v == 0 && n->a->op == N_VAR ? n->a->s : n->op == N_VAR && !n->s->glob && n->s->from && !n->s->nm ? n->s : NULL; }
 static void sure(node *n, int before)	/* l[i + k] with i from range(.., len(l) + c) */
 {
@@ -550,10 +563,11 @@ static void sure(node *n, int before)	/* l[i + k] with i from range(.., len(l) +
 static void hold(node *n, int before)
 {
 	int i; sym *s; node *f, *nx; if (!before || n->op != N_HEAD || n->a->op != N_VAR || n->a->v) return; s = n->a->s; if (s->ix || (!s->glob && s->taken)) return;
-	for (i = 0; i < nheld; i++) if (held[i].base == s && held[i].off == n->v) break;
-	if (i == nheld) { if (nheld == 8) return; nheld++; held[i].base = s; held[i].off = n->v; held[i].h = local(NULL, n->t); f = tmp_(sizeof *f); *f = *n; f->next = NULL; held[i].h->from = f; held[i].h->par_next = hoists; hoists = held[i].h; }
+	for (i = 0; i < nheld; i++) if (held[i].base == s && !held[i].e && held[i].off == n->v) break;
+	if (i == nheld) { if (nheld == 24) return; held[i].e = NULL; nheld++; held[i].base = s; held[i].off = n->v; held[i].h = local(NULL, n->t); f = tmp_(sizeof *f); *f = *n; f->next = NULL; held[i].h->from = f; held[i].h->par_next = hoists; hoists = held[i].h; }
 	nx = n->next; f = var(held[i].h); f->t = n->t; f->line = n->line; f->next = nx; *n = *f;
 }
+#include "fast.c"
 static void better(node **q); static void nested(node *n, int before) { if (before && n->op == N_STM) better(&n->a); }
 static void better(node **q)
 {
@@ -565,20 +579,22 @@ static void better(node **q)
 				if (n->s && n->s->ix == 1 && n->c && n->c->op == N_LT && n->c->b->op == N_VAR && prev && prev->op == S_EXPR && prev->a->op == N_ASSIGN && prev->a->a->op == N_VAR && prev->a->a->s == n->c->b->s) { node *e = prev->a->b; up_.plus = 0; if (e->op == N_ADD && e->b->op == N_NUM && e->b->v > -1000 && e->b->v < 1000) up_.plus = e->b->v, e = e->a; if ((up_.len = lengthof(e))) { up_.s = n->s; up_.from = n->v; all(n->a, sure); } }
 				nheld = 0; each(n, hold); for (i = 0; i < nheld; i++) { node *a = mk(S_EXPR, NULL, NULL, NULL), *f = held[i].h->from, *p = tmp_(sizeof *p); *p = *f; p->op = N_PEEK; a->a = mk(N_ASSIGN, p->t, var(held[i].h), p); a->line = a->a->line = n->line; a->next = n; *q = a; q = &a->next; }
 			}
+			lift_out(n, &q); echoes(n, &q); quick(q, n, prev);
 			while (marked) { sym *s = marked; marked = s->up; s->up = NULL; s->ix = 0; }
+			if ((n = *q)->op != S_LOOP) continue;	/* its parts are done already */
 		}
 		if (n->op == S_BLOCK || n->op == S_IF || n->op == S_LOOP || n->op == S_DO || n->op == S_TRY) { better(&n->a); if (n->op == S_IF || n->op == S_LOOP || n->op == S_TRY) better(&n->b); each(n->c, nested); } else if (n->op == S_EXPR || n->op == S_RET) each(n->a, nested);
 	}
 }
-static int lost(sym *s) { return !s->glob && s->from && !s->nm && !s->reg; }
-static void giveup(node *n, int before) { if (before && n->op == S_EXPR && n->a->op == N_ASSIGN && n->a->a->op == N_VAR && lost(n->a->a->s)) n->op = S_BLOCK, n->a = NULL; if (before && n->op == N_VAR && lost(n->s)) { node *nx = n->next, *f = n->s->from; int l = n->line; *n = *f; n->next = nx; n->line = l; n->need = 0; } }
+static int lost(sym *s) { return !s->glob && s->from && !s->nm && !s->reg && !s->freg; }
+static void giveup(node *n, int before) { if (before && n->op == S_EXPR && n->a->op == N_ASSIGN && n->a->a->op == N_VAR && lost(n->a->a->s)) n->op = S_BLOCK, n->a = NULL; if (before && n->op == N_VAR && lost(n->s)) { node *nx = n->next, *f = twin(n->s->from); int l = n->line; *n = *f; n->next = nx; n->line = l; n->need = 0; } }
 static int uses_lr; static void ending(void) { if (!uses_lr) h(0x4770); else if (saved_ & 0x100) w(0xe8bd, saved_ | 0x8000); else h(0xbd00 | saved_); } static void called_(node *n, int before) { if (before && (n->op == N_CALL || n->op == N_CHECK || n->op == N_NOZERO || n->op == N_MOD || n->op == N_STM || (n->op == N_ASSIGN && n->t->k == T_STRUCT))) uses_lr = 1; }
 void function(sym *f, sym *params, node *body)
 {
 	sym *s; u32 save, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
 	u32 f0 = first_ = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL;
 	if (heads_) better(&body);
-	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg) s->weight = 0; }
+	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg) s->weight = 0; }
 	uses_lr = va; if (!uses_lr) all(body, called_); for (i = 0, s = params; s; s = s->par_next) i++;
 	if (!va) for (i = 0, s = params; s; s = s->par_next, i++) if (!s->reg && !s->freg && i < 4) s->off = frame, frame += 4;
 	for (big = 0; big < 2; big++) for (s = locals; s; s = s->next) if (!s->reg && !s->freg && !s->glob && !s->par && (s->weight || s->taken) && (s->t->size > 16) == big) { u32 a = s->t->align < 4 && s->t->size >= 4 ? 4 : s->t->align; frame = (frame + a - 1) & ~(a - 1); s->off = frame; frame += s->t->size; }
