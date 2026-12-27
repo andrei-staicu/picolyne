@@ -161,7 +161,7 @@ static void quick(node **q, node *n, node *prev)
 	if (known_ && by && limit->op == N_NUM) rounds = limit->v <= from ? 0 : (limit->v - from + by - 1) / by; if (!rounds) return;
 	body = copies(body); if (!n->b) { for (tail = &body; (*tail)->next; tail = &(*tail)->next) ; *tail = NULL; }
 	nsure = nptr = 0; for (r = body; r; r = r->next) each(r, drop_checks); if (!nsure && size_ > 60) return;
-	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 220 ? rounds : by ? size_ <= 48 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
+	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 300 ? rounds : by ? size_ <= 64 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
 	/* small numbers only, so that nothing wraps round on the way */
 	if (known_ ? from > 1 << 20 : !between(start_, 0, (1 << 20) - 1)) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (!between(limit, 0, 1 << 20)) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
 	if (!by) ask = both(ask, binary(N_LT, binary(N_ADD, cast(twin(step->a->b->b), &t_uint), number(-1, &t_uint)), number(1 << 20, &t_uint)));
