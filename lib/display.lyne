@@ -1,8 +1,0 @@
-# SSD1306, 128 x 64, on I2C (SDA pin 4, SCL pin 5), through the command oled.
-#   display.line(0, "hello")           # lines 0 to 7, 21 letters
-#   display.big("21.5 C")
-#   display.clear()
-def quoted(t): return "'" + t.replace("'", "'\\''") + "'"
-def line(n, t): run("oled at {n} " + quoted(t.ljust(21)[:21]))
-def big(t): run("oled -b " + quoted(t))
-def clear(): run("oled clear")

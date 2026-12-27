@@ -1,8 +1,8 @@
 # MPU6050 on I2C (SDA pin 4, SCL pin 5). Not tried with a real one yet.
-#   mpu6050.start()                    # or start(0x69)
-#   x, y, z = mpu6050.acceleration()   # in g: flat on the table 0, 0, 1
-#   x, y, z = mpu6050.rotation()       # degrees in a second
-#   roll, pitch = mpu6050.tilt()       # degrees, while it rests
+#   mpu6050.start()      # or start(0x69)
+#   x, y, z = mpu6050.acceleration()   # g: 0, 0, 1 on a table
+#   x, y, z = mpu6050.rotation()   # degrees in a second
+#   roll, pitch = mpu6050.tilt()   # degrees, at rest
 address = 0x68
 def three(b, scale):
     v = [((b[i] ^ 128) << 8 | b[i + 1]) - 32768 for i in range(0, 6, 2)]

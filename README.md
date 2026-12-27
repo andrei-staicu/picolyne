@@ -190,7 +190,20 @@ An index outside of a list, a missing key, a division by zero, a text that is no
 `import tools` uses `tools.lyne` beside the program (or in `/usr/local/lib/lyne`): `tools.area(3)`, `tools.limit`. Also `import tools as t` and `from tools import area, Ball`. What stands outside of functions there runs once.
 
 ### Ready-made modules
-They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME` is enough.
+Every minute into a file, and now at `http://pico.local/climate`:
+
+    import bme280
+    bme280.start()
+    now = ""
+    def measure():
+        t, p, h = bme280.read()
+        now = "{t:.1f} C, {p:.0f} hPa, {h:.0f} %"
+        append("/data/climate.csv", time("%Y-%m-%d %H:%M") + ",{t:.2f},{p:.1f},{h:.1f}\n")
+    measure()
+    every 1 min: measure()
+    when request "/climate": reply "<h1>{now}</h1>"
+
+They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME` is enough. (`stepper` is not in the image, to save room: copy `lib/stepper.lyne` from here to `/usr/local/lib/lyne`.)
 
 | | |
 |---|---|
@@ -199,7 +212,8 @@ They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME`
 | `hcsr04` | distance by ultrasound: `hcsr04.distance(2, 3)`, in cm |
 | `mpu6050` | `mpu6050.start()`, `x, y, z = mpu6050.acceleration()`, `rotation()`, `roll, pitch = mpu6050.tilt()` |
 | `stepper` | 28BYJ-48 with its driver board: `stepper.start(10, 11, 12, 13)`, `stepper.turn(90)` |
-| `display` | SSD1306: `display.line(0, "text")`, `display.big("21.5 C")` |
+
+A display with an SSD1306 needs none: `run("oled at 0 'Kitchen'")` writes line 0, `run("oled -b '{t:.1f} C'")` in large letters.
 
 **None of them has seen its part yet.** The arithmetic is tested (`test/sensors.lyne`: the BME280 with the example of the datasheet and with values calculated in 64 bits), and that they stop with a clear message when nothing is connected. If one works or does not work for you, please say so.
 
@@ -270,7 +284,7 @@ What programs have in common (`src/runtime.c` for texts, lists, pins and events)
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 150 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits on the simulated board. In a program of more than 12 000 characters only the smallest loops are made twice, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 130 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits on the simulated board. From 5000 characters on only small loops are made twice, from 12 000 on only the smallest, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.

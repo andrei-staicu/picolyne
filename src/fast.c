@@ -151,7 +151,7 @@ static void quick(node **q, node *n, node *prev)
 {
 	node *step, *body, **tail, *ask = NULL, *fast = NULL, **fq = &fast, *limit, *r, *old = n->next; int by = 0, i, known_ = 0, from = 0, rounds = -1, times = 1, line = n->line;
 	if (talk_ || spoiled || (n->v == DONE && !n->s) || !n->c || n->c->op != N_LT || n->c->v || n->c->a->op != N_VAR || !(turn = n->c->a->s) || turn->glob || turn->taken || turn->ix != 1 || !same_value(n->c->b)) return;
-	look_in(n); if (knots || inside || size_ > (long_ ? 28 : 200)) return;
+	look_in(n); if (knots || inside || size_ > (long_ > 1 ? 28 : long_ ? 60 : 200)) return;
 	body = n->a; while (body && !body->next && body->op == S_BLOCK) body = body->a; if (!body) return;
 	step = n->b; if (!step) { if (leaves & 2) return; for (step = body; step->next; step = step->next) ; if (step == body) return; } else if (step->next) return;
 	if (step->op != S_EXPR || step->a->op != N_ASSIGN || step->a->a->op != N_VAR || step->a->a->s != turn || step->a->b->op != N_ADD || step->a->b->a->op != N_VAR || step->a->b->a->s != turn || !same_value(step->a->b->b)) return;

@@ -34,7 +34,7 @@ static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = (g->
 static struct grow T, D, R, F, L;		/* text, data, relocations, places to fill in, labels of a function */
 static int long_;
 void expect(u32 n)	/* a program text of n bytes: room for its code in one piece, now that there still are large pieces. Without it, it grows as it can */
-{ long_ = n > 12000; u32 r = (n + n / 4 + 4095) & ~4095u; long q; if (r <= T.room || BADPTR(q = sys(NR_mmap2, 0, r, talk_ ? 7 : 3, 0x22, -1, 0))) return; memcpy((void *)q, T.p, T.n); if (T.p) sys(NR_munmap, T.p, T.room); T.p = (u8 *)q; T.room = r; }
+{ long_ = (n > 5000) + (n > 12000); u32 r = (n + n / 4 + 4095) & ~4095u; long q; if (r <= T.room || BADPTR(q = sys(NR_mmap2, 0, r, talk_ ? 7 : 3, 0x22, -1, 0))) return; memcpy((void *)q, T.p, T.n); if (T.p) sys(NR_munmap, T.p, T.room); T.p = (u8 *)q; T.room = r; }
 u32 nbss = 640; u8 *data_; u32 ndata;
 /* ---- types ---- */
 type *ptr_to(type *t) { type *p; if (t->ptr) return t->ptr; p = mem(sizeof *p); p->k = T_PTR; p->uns = 1; p->size = p->align = 4; p->of = t; return t->ptr = p; }
