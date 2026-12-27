@@ -1,0 +1,43 @@
+# the arithmetic of ../lib: numbers as a sensor sends them (BME280: the example of the BMP280 datasheet, 25.08 C and 1006.53 hPa,
+# and values that the same formulas give in 64 bits)
+import bme280
+import mpu6050
+import hcsr04
+import dht22
+import stepper
+b = [112, 107, 67, 103, 24, 252, 125, 142, 67, 214, 208, 11, 39, 11, 140, 0, 249, 255, 140, 60, 248, 198, 112, 23, 0, 75]
+c = [106, 1, 0, 19, 41, 3, 30]
+bme280.constants(b, c)
+bme280.humid = true
+def near(a, b, by): print("ok" if abs(a - b) <= by else "{a} is not {b}", end=" ")
+def check(d, wt, wp, wh):
+    t, p, h = bme280.values(d)
+    near(t, wt, 0.01)
+    near(p, wp, 0.02)
+    near(h, wh, 0.02)
+    print()
+check([101, 90, 192, 126, 237, 0, 109, 96], 25.0825, 1006.5326, 43.8594)
+check([73, 62, 0, 97, 168, 0, 78, 32], -12.6436, 1136.3486, 2.0687)
+check([85, 115, 0, 136, 184, 0, 128, 232], 37.6319, 1140.9265, 72.5188)
+bme280.humid = false
+t, p, h = bme280.values([101, 90, 192, 126, 237, 0])
+print("{t:.2f} C {p:.1f} hPa {h}")
+x, y, z = mpu6050.three([0x40, 0, 0xc0, 0, 0, 0], 16384.0)
+print(x, y, z)
+roll, pitch = mpu6050.angles(0.0, 1.0, 1.0)
+print("{roll:.1f} {pitch:.1f}")
+roll, pitch = mpu6050.angles(-0.5, 0.0, 0.8660254)
+print("{roll:.1f} {pitch:.1f}")
+print("{hcsr04.cm(1000):.2f} {hcsr04.cm(5831, 0.0):.1f}")
+t, h = dht22.values([2, 146, 1, 13, 162])
+print(t, h)
+t, h = dht22.values([2, 146, 128, 101, 121])
+print(t, h)
+try:
+    t, h = dht22.values([2, 146, 1, 13, 163])
+except e:
+    print(e)
+us = [0, 31, 80] + [70 if x in "1" else 26 for x in "0000001010010010000000010000110110100010"] + [0]
+print(dht22.bytes_of(us), sum(dht22.bytes_of([26, 70])))
+for i in range(-1, 9): print(stepper.pattern(i), end=" ")
+print()

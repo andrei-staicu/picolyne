@@ -1,0 +1,26 @@
+# DHT22 or AM2302, with 4.7 to 10 kOhm from its wire to 3.3 V. Not tried with a real one yet.
+#   t, h = dht22.read(15)              # C, %; every 2 s at most; an error after three wrong answers
+def values(b):
+    if b[0] + b[1] + b[2] + b[3] & 255 != b[4] or max(b) == 0: raise "the DHT22 does not answer well"
+    t = ((b[2] & 127) << 8 | b[3]) / 10
+    return -t if b[2] & 128 else t, (b[0] << 8 | b[1]) / 10
+def bytes_of(us):                      # how long the pin was 1: 26 us are a 0, 70 are a 1; the last 40 count
+    us = [u for u in us if u > 0][-40:]
+    b = [0] * 5
+    if len(us) == 40:
+        for i in range(40): b[i // 8] = b[i // 8] << 1 | (us[i] > 48)
+    return b
+def ask(p):
+    us = [0] * 44
+    pin p off
+    wait 2 ms
+    pin p pullup
+    for i in range(44): us[i] = pulse(p, 1, 200)    # the first ones are not bits yet
+    return values(bytes_of(us))
+def read(p):
+    for i in range(2):
+        try:
+            t, h = ask(p)
+            return t, h
+        except: wait 2 s
+    return ask(p)

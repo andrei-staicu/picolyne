@@ -1,0 +1,22 @@
+# Motor 28BYJ-48 with its ULN2003 board. Not tried with a real one yet.
+#   stepper.start(10, 11, 12, 13)      # IN1 to IN4
+#   stepper.turn(90)                   # degrees; below 0 the other way
+#   stepper.off()                      # no current
+pins = [0]
+at = 0
+ROUND = 4096                           # half steps for one turn of the axle
+def start(a, b, c, d):
+    global pins
+    pins = [a, b, c, d]
+def pattern(n): return [1, 3, 2, 6, 4, 12, 8, 9][n & 7]
+def step(way):
+    at += way
+    m = pattern(at)
+    for i in range(4): pin pins[i] = m >> i & 1
+def turn(degrees, ms=2):               # 2 ms for a half step is about as fast as it can
+    n = round(abs(degrees) * ROUND / 360)
+    for i in range(n):
+        step(1 if degrees > 0 else -1)
+        wait ms ms
+def off():
+    for p in pins: pin p off

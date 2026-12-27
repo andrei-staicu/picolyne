@@ -128,3 +128,29 @@ try:
 print 2
 ---
 x = 3 / "2"
+---
+print "%d" % 5
+---
+for a, b in [[1, 2], [3, 4]]: print a
+---
+print "7".zfill(3)
+---
+l = sorted(zip([1], [2]))
+---
+def two(): return 1, 2
+def f(x):
+    if x: return two()
+    return 1, 2, 3
+a, b, c = f(1)
+---
+import nothere
+---
+a = [1, 2]
+a = [0.5]
+---
+a = [1, 2]
+b = [0.5]
+a = b
+---
+match 3:
+    pass
