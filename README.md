@@ -126,7 +126,7 @@ Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`, `"{x=}"` also print
 
     a, b = b, a      break   continue   pass   stop        del d["key"]
 
-`print a, b, "text"` separates with blanks; `print a, end=""` stays on the line; brackets are allowed. `wait 0.5 s`, `wait 20 ms`, `wait 1 min`.
+`print a, b, "text"` separates with blanks; `print a, end=""` stays on the line, `sep=", "` puts something else between them; brackets are allowed. A text alone on its line does nothing: it describes the program or a function, as in Python. `stop` or `exit()` ends the program. `wait 0.5 s`, `wait 20 ms`, `wait 1 min`.
 
 ## Lists and dictionaries
     squares = [x * x for x in range(10) if x % 2 == 0]
@@ -142,6 +142,8 @@ Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`, `"{x=}"` also print
 
 `l.append(x) l.insert(0, x) l.extend(m) l.pop() l.pop(i) l.remove(x) l.clear() l.sort() l.sort(reverse=true) l.reverse() l.index(x) l.count(x) l.copy()`, `l + m`, `l * 3`, `l += m`, `l == m`
 
+`sorted(l)` gives a new list, `sorted(l, reverse=true)` the other way round, `sorted(records, key=speed)` by a field.
+
 `d[k] d.get(k, 0) d.keys() d.values() d.items() d.remove(k) d.clear() len(d)`
 
 `sum(x * x for x in l)` works for `sum min max any all sorted`.
@@ -155,7 +157,7 @@ Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`, `"{x=}"` also print
     def smallest_and_largest(l):
         return min(l), max(l)
 
-    lo, hi = smallest_and_largest([4, 9, 2])
+    lo, hi = smallest_and_largest([4, 9, 2])      # `return f(x)` passes all of them on
 
 Functions can be used before they are written and call themselves. The first use of a name in a function decides whose it is: `t = 0` makes a variable of its own, `count += 1` works with the one of the main program. `global items` at the beginning says it for names that only get a new value.
 
@@ -187,6 +189,20 @@ An index outside of a list, a missing key, a division by zero, a text that is no
 ## Several files
 `import tools` uses `tools.lyne` beside the program (or in `/usr/local/lib/lyne`): `tools.area(3)`, `tools.limit`. Also `import tools as t` and `from tools import area, Ball`. What stands outside of functions there runs once.
 
+### Ready-made modules
+They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME` is enough.
+
+| | |
+|---|---|
+| `bme280` | BME280 and BMP280: `bme280.start()`, then `t, p, h = bme280.read()`: C, hPa, % |
+| `dht22` | DHT22, AM2302: `t, h = dht22.read(15)` |
+| `hcsr04` | distance by ultrasound: `hcsr04.distance(2, 3)`, in cm |
+| `mpu6050` | `mpu6050.start()`, `x, y, z = mpu6050.acceleration()`, `rotation()`, `roll, pitch = mpu6050.tilt()` |
+| `stepper` | 28BYJ-48 with its driver board: `stepper.start(10, 11, 12, 13)`, `stepper.turn(90)` |
+| `display` | SSD1306: `display.line(0, "text")`, `display.big("21.5 C")` |
+
+**None of them has seen its part yet.** The arithmetic is tested (`test/sensors.lyne`: the BME280 with the example of the datasheet and with values calculated in 64 bits), and that they stop with a clear message when nothing is connected. If one works or does not work for you, please say so.
+
 ## Events
     every 10 s:                   # also ms, min, h
     when temp() > 40:             # once, each time that it becomes true
@@ -196,7 +212,14 @@ An index outside of a list, a missing key, a division by zero, a text that is no
     when request "/light":        # a web browser asks for http://pico.local/light
     when fetched:                 # an answer from start_fetch(url): fetched() has it, "" if there is none
 
-They stand at the left edge and wait their turn: the main program runs to its end, then the events take over until `stop` or Ctrl-C. Conditions are looked at about 100 times a second. One event runs at a time, so two of them never change a variable at the same moment; one that takes long makes the others wait.
+They stand at the left edge and wait their turn: the main program runs to its end, then the events take over until `stop` or Ctrl-C. Conditions are looked at about 100 times a second. A real button bounces: it gives several edges for one press, so look at the clock, too:
+
+    last = 0
+    when pin 14 falls:
+        if millis() - last > 50: print "pressed"
+        last = millis()
+
+ One event runs at a time, so two of them never change a variable at the same moment; one that takes long makes the others wait.
 
 ## The board
 | | |
@@ -221,18 +244,18 @@ The serial port has no memory of its own beyond 32 characters: at 9600 baud a lo
 |---|---|
 | `fetch(url)`, `fetch(url, data)` | what a server answers, http or https; with data it is a POST; an error when it fails |
 | `start_fetch(url)`, `when fetched:` | the same without waiting |
-| `json(text, "main.temp")`, `json(text, "list.0.name")` | one value out of JSON, as a text |
+| `json(text, "main.temp")`, `json(text, "list.0.name", "")` | one value out of JSON, as a text; with a third value there is no error when it is missing |
 | `reply "text"` | answers a request; what begins with `<` is a page, with `{` or `[` JSON |
 | `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
 
 The pages are at `http://pico.local`, one request at a time, about half a second for each on the simulated board. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages, unless `web password` has set a password for them; an address that only has to be opened to switch something can also be opened by a link in somebody else's page.
 
 ## More functions
-Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3.
+Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3. `int("ff", 16)` reads another base.
 
 Lists: `len sum min max any all sorted reversed list(100, 0)`
 
-Texts: `len(t) t[0] t[-1] t[2:5] t * 3 str(x)`, `t.upper() lower() strip() lstrip() rstrip() split(",") split() replace(a, b) find(x) count(x) startswith(x) endswith(x) isnumber() isdigit() ljust(n) rjust(n) center(n)`, `", ".join(list)`
+Texts: `len(t) t[0] t[-1] t[2:5] t * 3 str(x)`, `t.upper() lower() strip() lstrip() rstrip() split(",") split() split("=", 1) splitlines() replace(a, b) find(x) index(x) count(x) startswith(x) endswith(x) isnumber() isdigit() ljust(n) rjust(n) center(n)`, `", ".join(list)`
 
 Files and the system: `read(file) write(file, text) append(file, text) exists(file) input("Name? ") eof() arg(1) args() run(command) output(command)`
 
@@ -253,7 +276,7 @@ Variables in a function: as many as you like, 128 of them can be in registers. 8
 Everything is in this folder and has no other dependencies than a C compiler for ARM.
 
 - **A program** that shows something useful in few lines: put it in `examples/`.
-- **A module** that others could use: a `.lyne` file with a comment at the top that says how. A driver for a sensor is a few lines with `i2c_read`.
+- **A module** that others could use: a `.lyne` file in `lib/` with a comment at the top that says how. A driver for a sensor is a few lines with `i2c_read`; keep its arithmetic in a function of its own and test it in `test/sensors.lyne`.
 - **An error message** that did not help: add the program to `test/errors.txt` and write the message that you would have liked.
 - **A function for the runtime**: write it in `src/runtime.c`, add its name at the end of `libc/libc.def` in PicoLinux (never change the order), and a line in the table `builtin` of `src/picolyne.c`: name, function, kinds of the result and the arguments.
 - **Speed**: `test/versus.lyne`, `test/bench.lyne` and `test/speed.lyne`; `test/loops.py` compares random loops with python3, run it after every change; `src/gen.c` begins with an overview.

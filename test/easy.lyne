@@ -1,3 +1,5 @@
+"""a text
+at the beginning"""
 # small things that people who come from Python expect
 print("a", 2, "c", sep=", ")
 print("a", 0.5, sep="", end="|\n")
@@ -32,7 +34,10 @@ for bad in range(4):
         if bad == 3: print(int("12", 2))
     except e:
         print(e)
-def last(s): return s.split(" ", 1)[1].splitlines()[0]
+def last(s):
+    """the first line
+    of the rest"""
+    return s.split(" ", 1)[1].splitlines()[0]
 print(2147483648 / 2, -2147483648, 2147483647)
 print(last("a b c\nd"))
 def pair(a): return a + 1, "t{a}", [a]

@@ -1,0 +1,14 @@
+#!/bin/picolyne
+# Temperature, pressure and humidity from a BME280 (SDA pin 4, SCL pin 5): every minute into a file, now at http://pico.local/climate
+import bme280
+bme280.start()
+now = ""
+
+def measure():
+    t, p, h = bme280.read()
+    now = "{t:.1f} C, {p:.0f} hPa, {h:.0f} %"
+    append("/data/climate.csv", time("%Y-%m-%d %H:%M") + ",{t:.2f},{p:.1f},{h:.1f}\n")
+
+measure()
+every 1 min: measure()
+when request "/climate": reply "<h1>{now}</h1>"
