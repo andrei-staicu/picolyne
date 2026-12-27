@@ -1,0 +1,22 @@
+# MPU6050 on I2C (SDA pin 4, SCL pin 5). Not tried with a real one yet.
+#   mpu6050.start()                    # or start(0x69)
+#   x, y, z = mpu6050.acceleration()   # in g: flat on the table 0, 0, 1
+#   x, y, z = mpu6050.rotation()       # degrees in a second
+#   roll, pitch = mpu6050.tilt()       # degrees, while it rests
+address = 0x68
+def three(b, scale):
+    v = [((b[i] ^ 128) << 8 | b[i + 1]) - 32768 for i in range(0, 6, 2)]
+    return v[0] / scale, v[1] / scale, v[2] / scale
+def start(at=0x68):
+    global address
+    address = at
+    i2c_write(at, [0x6b, 1])           # awake, with the clock of the gyroscope
+    i2c_write(at, [0x1a, 3])           # 44 Hz: less noise
+    i2c_write(at, [0x1b, 0, 0])        # up to 250 degrees in a second, up to 2 g
+    wait 50 ms
+def acceleration(): return three(i2c_read(address, 0x3b, 6), 16384.0)
+def rotation(): return three(i2c_read(address, 0x43, 6), 131.0)
+def angles(x, y, z): return atan2(y, z) * 180 / pi, atan2(0 - x, hypot(y, z)) * 180 / pi
+def tilt():
+    x, y, z = acceleration()
+    return angles(x, y, z)

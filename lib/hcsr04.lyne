@@ -1,0 +1,13 @@
+# HC-SR04, distance by ultrasound. Not tried with a real one yet.
+#   cm = hcsr04.distance(2, 3)         # trigger pin 2, echo pin 3; 0: nothing comes back
+# The echo has 5 V: 1 kOhm from it to the pin and 2 kOhm from the pin to GND.
+def cm(us, air=20.0): return us * (331.3 + 0.606 * air) / 20000    # there and back, at so many C
+def distance(trigger, echo, air=20.0):
+    pin echo pulldown
+    pin trigger off
+    t = micros()
+    while micros() - t < 5: pass
+    pin trigger on
+    while micros() - t < 17: pass
+    pin trigger off
+    return cm(pulse(echo, 1, 30000), air)

@@ -1,0 +1,43 @@
+# BME280 or BMP280 on I2C (SDA pin 4, SCL pin 5). Not tried with a real one yet; checked with the datasheet's example.
+#   bme280.start()               # or start(0x77)
+#   t, p, h = bme280.read()      # C, hPa, %; a BMP280 has no humidity: 0
+address = 0x76
+humid = false
+T = [0.0]
+P = [0.0]
+H = [0.0]
+def signed(v, bits=16): return v - (1 << bits) if v >> bits - 1 & 1 else v
+def word(b, i): return b[i] | b[i + 1] << 8
+def constants(b, c):         # registers 0x88 to 0xa1, 0xe1 to 0xe7
+    global T, P, H
+    T = [float(word(b, 0))] + [float(signed(word(b, i))) for i in range(2, 6, 2)]
+    P = [float(word(b, 6))] + [float(signed(word(b, i))) for i in range(8, 24, 2)]
+    H = [float(v) for v in [b[25], signed(word(c, 0)), c[2], signed(c[3] << 4 | c[4] & 15, 12), signed(c[5] << 4 | c[4] >> 4, 12), signed(c[6], 8)]]
+def values(d):               # registers 0xf7 to 0xfe
+    t = (d[3] << 12 | d[4] << 4 | d[5] >> 4) / 1.0
+    u = t / 131072 - T[0] / 8192
+    fine = (t / 16384 - T[0] / 1024) * T[1] + u * u * T[2]
+    a = fine / 2 - 64000
+    b = (a * a * P[5] / 32768 + a * P[4] * 2) / 4 + P[3] * 65536
+    a = (1 + (P[2] * a * a / 524288 + P[1] * a) / 524288 / 32768) * P[0]
+    p = 0.0
+    if a > 0:
+        p = (1048576 - (d[0] << 12 | d[1] << 4 | d[2] >> 4) - b / 4096) * 6250 / a
+        p += (P[8] * p * p / 2147483648 + p * P[7] / 32768 + P[6]) / 16
+    h = 0.0
+    if humid:
+        h = fine - 76800
+        h = ((d[6] << 8 | d[7]) - (H[3] * 64 + H[4] / 16384 * h)) * (H[1] / 65536 * (1 + H[5] / 67108864 * h * (1 + H[2] / 67108864 * h)))
+        h = min(max(h * (1 - H[0] * h / 524288), 0.0), 100.0)
+    return fine / 5120, p / 100, h
+def start(at=0x76):
+    global address, humid
+    address = at
+    kind = i2c_read(at, 0xd0, 1)[0]
+    if kind != 0x60 and kind != 0x58: raise "no BME280 or BMP280 at {hex(at)}"
+    humid = kind == 0x60
+    constants(i2c_read(at, 0x88, 26), i2c_read(at, 0xe1, 7) if humid else [0] * 7)
+    if humid: i2c_write(at, [0xf2, 1])
+    i2c_write(at, [0xf4, 0x27])  # measures all the time, once each
+    wait 100 ms
+def read(): return values(i2c_read(address, 0xf7, 8))

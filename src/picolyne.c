@@ -76,7 +76,7 @@ again:	p = x.at = x.p;
 	if (c == '\n') { x.p = p + 1; x.line++; x.bol = 1; x.tok = L_NL; return; }
 	if (digit(c) || (c == '.' && digit(p[1]))) {
 		const char *s = p; u32 v = 0, b = 10; int d; x.tok = L_INT; if (c == '0' && ((p[1] | 32) == 'x' || (p[1] | 32) == 'b')) { b = (p[1] | 32) == 'x' ? 16 : 2; for (p += 2; ; p++) { if (*p == '_') continue; d = digit(*p) ? *p - '0' : (*p | 32) >= 'a' && (*p | 32) <= 'f' ? (*p | 32) - 'a' + 10 : 99; if (d >= (int)b) break; v = v * b + d; } }
-		else { while (p < x.end && (digit(*p) || *p == '_')) { if (*p != '_') { if (v > 214748364 || (v == 214748364 && *p > '8')) x.tok = L_REAL; v = v * 10 + *p - '0'; } p++; } if (p < x.end && *p == '.' && digit(p[1])) { x.tok = L_REAL; for (p++; p < x.end && digit(*p); p++) ; } if (p < x.end && (*p | 32) == 'e' && (digit(p[1]) || (p[1] == '-' && digit(p[2])))) { x.tok = L_REAL; for (p += 2; p < x.end && digit(*p); p++) ; } if (x.tok == L_REAL) x.f = number_text(s, p); }
+		else { while (p < x.end && (digit(*p) || *p == '_')) { if (*p != '_') { if (v > 214748364 || (v == 214748364 && *p > (s > x.src && s[-1] == '-' ? '8' : '7'))) x.tok = L_REAL; v = v * 10 + *p - '0'; } p++; } if (p < x.end && *p == '.' && digit(p[1])) { x.tok = L_REAL; for (p++; p < x.end && digit(*p); p++) ; } if (p < x.end && (*p | 32) == 'e' && (digit(p[1]) || (p[1] == '-' && digit(p[2])))) { x.tok = L_REAL; for (p += 2; p < x.end && digit(*p); p++) ; } if (x.tok == L_REAL) x.f = number_text(s, p); }
 		x.v = v; x.p = p; return;
 	}
 	if ((c == 'f' || c == 'F') && p + 1 < x.end && (p[1] == '"' || p[1] == '\'')) c = *++p;	/* f".." as in Python: all texts are like that */
@@ -158,7 +158,7 @@ static node *cooked(node *n, type *e) { if (e->k == T_FLOAT) { n = mk(N_CAST, &t
 static node *fit(node *n, type *t, const char *what)	/* a value for a place of type t */
 {
 	if (n->t == t) return n; if (any(n->t) || any(t)) return isrec(t) || isrec(n->t) ? n : cast(n, t); if (num_(n->t) && num_(t)) { if (n->t->k == T_FLOAT && t->k != T_FLOAT) { retry(); wrong("this is a place for whole numbers: int(..) makes one", NULL); } return cast(n, t); }
-	if (isbox(n->t) && isbox(t) && !n->t->n == !t->n && n->t->elem->k == T_VOID) return n; if (isdict(n->t) && isdict(t) && n->t->elem == t->elem) return n; merge(t, n->t, what); retry(); wrong("these do not go together", NULL);
+	if (isbox(n->t) && isbox(t) && !n->t->n == !t->n && n->t->elem->k == T_VOID) return n; if (isdict(n->t) && isdict(t) && n->t->elem == t->elem) return n; merge(t, n->t, what); retry(); wrong(islist(t) && islist(n->t) && num_(t->elem) && num_(n->t->elem) ? "one list has whole numbers, the other one fractions: they need two names" : "these do not go together", NULL);
 }
 static node *at(node *n), *mine(node *n);
 static node *append(node *l, type *e, node *v)
