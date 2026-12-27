@@ -213,7 +213,8 @@ sym *library(const char *s, type *t) { name *n = intern(s, strlen(s)); sym *f = 
 static void h(u32 x) { grow(&T, 4); T.p[T.n++] = x; T.p[T.n++] = x >> 8; } static void w(u32 a, u32 b) { h(a); h(b); }
 static void fill(int kind, u32 at, int v, void *s) { u32 *p; grow(&F, 16); p = (u32 *)(F.p + F.n); p[0] = kind; p[1] = at; p[2] = v; p[3] = (u32)s; F.n += 16; }
 static void movw(int d, u32 v) { w(0xf240 | (v >> 11 & 1) << 10 | (v >> 12 & 15), (v >> 8 & 7) << 12 | d << 8 | (v & 255)); } static void movt(int d, u32 v) { w(0xf2c0 | (v >> 11 & 1) << 10 | (v >> 12 & 15), (v >> 8 & 7) << 12 | d << 8 | (v & 255)); }
-static void mov(int d, int s) { if (d != s) h(0x4600 | (d & 8) << 4 | s << 3 | (d & 7)); }
+static u32 mat_;	/* the end of the last mov */
+static void mov(int d, int s) { if (d != s) h(0x4600 | (d & 8) << 4 | s << 3 | (d & 7)), mat_ = T.n; }
 static int modimm(u32 v)	/* the 12 bits of a constant that fits into an instruction, or -1 */
 { int i; if (v < 256) return v; if ((v & 0xffff) == v >> 16 && !(v & 0xff00)) return 0x100 | (v & 255); if ((v & 0xffff) == v >> 16 && !(v & 0xff)) return 0x200 | (v >> 8 & 255); if (v == (v & 255) * 0x01010101u) return 0x300 | (v & 255); for (i = 8; i < 32; i++) { u32 r = v << i | v >> (32 - i); if (r >= 128 && r < 256) return i << 7 | (r & 127); } return -1; }
 static void imm(u32 op, int s, int n, int d, int m) { w(0xf000 | (m >> 11 & 1) << 10 | op << 5 | s << 4 | n, (m >> 8 & 7) << 12 | d << 8 | (m & 255)); }
@@ -248,7 +249,7 @@ static u32 first_;	/* where the places of this function begin */
 static int label(void) { grow(&L, 4); *(int *)(L.p + L.n) = -1; L.n += 4; return nlabel++; }
 static u32 vat_;
 static void here(int l)	/* a jump right before its own label is not needed */
-{ u32 *p = (u32 *)(F.p + F.n - 16), i; int *q = (int *)L.p; vat_ = 0; if (F.n > first_ && p[0] == 1 && p[1] == T.n - 4 && (int)p[2] == l && T.p[T.n - 1] == 0x90) { for (i = 0; i < (u32)nlabel; i++) if (q[i] == (int)T.n) q[i] -= 4; T.n -= 4; F.n -= 16; } q[l] = T.n; }
+{ u32 *p = (u32 *)(F.p + F.n - 16), i; int *q = (int *)L.p; vat_ = 0; if (F.n > first_ && p[0] == 1 && p[1] == T.n - 4 && (int)p[2] == l && T.p[T.n - 1] == 0x90) { for (i = 0; i < (u32)nlabel; i++) if (q[i] == (int)T.n) q[i] -= 4; T.n -= 4; F.n -= 16; mat_ = 0; } q[l] = T.n; }
 static void jump(int l, int c) { fill(1, T.n, l, NULL); if (c == 14) w(0xf000, 0x9000); else w(0xf000 | c << 6, 0x8000); }
 /* ---- how many of r0..r3 a tree needs; 4 when it needs them all or calls something ---- */
 static int inreg(node *n) { return n->op == N_VAR && !n->s->glob && n->s->reg; }
@@ -454,6 +455,10 @@ int nuser; static int brk_, cont_, ret_, quick_; static u32 saved_;	/* quick_: l
 static void ending(void);
 static void home_(node *a, int last)	/* return a */
 { if (a && a->op == N_COND) { int l = label(); branch(a->c, l, 0, 0); home_(a->a, 0); here(l); home_(a->b, last); return; } if (a) gen(a, 0, 0); if (last) return; if (quick_) ending(); else jump(ret_, 14); }
+static int counts(node *n)	/* the register of x in 'while x' */
+{ if (!n || isfl(n)) return 0; if (n->op == N_NE && n->b->op == N_NUM && !n->b->v && !isfl(n->a)) n = n->a; n = strip(n); return inreg(n) && n->s->reg < 8 && !isfl(n) ? n->s->reg : 0; }
+static int reached(void)	/* does something jump to this place? */
+{ u32 i; for (i = first_; i < F.n; i += 16) { u32 *p = (u32 *)(F.p + i); if (p[0] == 1 && ((int *)L.p)[p[2]] == (int)T.n) return 1; } return 0; }
 static int lone(node *n) { while (n && !n->next && n->op == S_BLOCK) n = n->a; return n && !n->next ? n->op : 0; }	/* the only statement in there */
 static void statement(node *n)
 {
@@ -463,7 +468,9 @@ static void statement(node *n)
 		case S_BLOCK: statement(n->a); break;
 		case S_EXPR: { static int other; node *e = unused(n->a); if (e && e->op == N_ASSIGN && isfl(e) && need(e->b) < 4) fs = other ^= 4; idle_ = 1; if (e) gen(e, 0, inreg(e) ? e->s->reg : e->op == N_ASSIGN && inreg(e->a) ? e->a->s->reg : 0); idle_ = 0; fs = 0; break; }
 		case S_IF: if (!n->b && lone(n->a) == S_BREAK && brk_ >= 0) { branch(n->c, brk_, 1, 0); break; } if (!n->b && lone(n->a) == S_CONT && cont_ >= 0) { branch(n->c, cont_, 1, 0); break; } l = label(); branch(n->c, l, 0, 0); statement(n->a); if (n->b) { m = label(); jump(m, 14); here(l); statement(n->b); here(m); } else here(l); break;
-		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (nhead_ < 16) head_[nhead_++] = l; if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m); if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break;	/* a body, b step, c condition */
+		case S_LOOP: brk_ = label(); cont_ = label(); l = label(); m = label(); { int z = counts(n->c); if (z) h(0x2800 | z << 8), jump(brk_, 0); else if (n->c && !(n->c->op == N_NUM && n->c->v)) jump(m, 14); here(l); if (nhead_ < 16) head_[nhead_++] = l; if (talk_) failed(), jump(fail_, 1); statement(n->a); here(cont_); statement(n->b); here(m);
+			if (z && mat_ == T.n && T.p[T.n - 1] == 0x46 && (T.p[T.n - 2] & 0xc7) == z && !reached()) T.p[T.n - 1] = 0, jump(l, 1);	/* movs: the flags are there already */
+			else if (n->c) branch(n->c, l, 1, 0); else jump(l, 14); here(brk_); break; }	/* a body, b step, c condition */
 		case S_DO: brk_ = label(); cont_ = label(); l = label(); here(l); statement(n->a); here(cont_); branch(n->c, l, 1, 0); here(brk_); break;
 		case S_RET: home_(n->a, n->v); if (!n->v) while (n->next && (n->next->op == S_RET || n->next->op == S_EXPR)) n = n->next; break;	/* what follows is never reached */
 		case S_BREAK: if (brk_ < 0) die("break outside of a loop", NULL); jump(brk_, 14); break; case S_CONT: if (cont_ < 0) die("continue outside of a loop", NULL); jump(cont_, 14); break;
@@ -600,7 +607,7 @@ static int uses_lr; static void ending(void) { if (!uses_lr) h(0x4770); else if 
 void function(sym *f, sym *params, node *body)
 {
 	sym *s; u32 save, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
-	u32 f0 = first_ = F.n; int big, nf = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL; nhead_ = 0;
+	u32 f0 = first_ = F.n; int big, nf = 0; mat_ = 0; fs = 0; sunk = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1; cold = NULL; hoists = NULL; spot_ = NULL; nhead_ = 0;
 	if (heads_) facts(body), better(&body);
 	for (;;) { int again = 0; save = share(params, body, va, &nf); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg && s->weight) again = 1; if (!again) break; all(body, giveup); for (s = hoists; s; s = s->par_next) if (!s->reg && !s->freg) s->weight = 0; }
 	uses_lr = va; if (!uses_lr) all(body, called_); for (i = 0, s = params; s; s = s->par_next) i++;

@@ -41,3 +41,14 @@ a_, b_ = halves(1, 2)
 print a_, b_
 c_, d_ = ends([4, 5, 6])
 print c_, d_
+def count_down(n, l):
+    r = 0
+    while n:
+        m = n // 2
+        if n % 3 == 0:
+            n = m
+            continue
+        r += (1 if n or true else 2) + (10 if n > 4 and false else 20)
+        n = m
+    return r * 100 + n
+print count_down(100, [1]), count_down(0, [1]), count_down(9, [1])

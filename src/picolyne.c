@@ -697,9 +697,8 @@ static void several(node ***q, struct lex start, int n)	/* a, b = ..: all values
 static struct mod *module(name *n); static void toplevel(node ***q);
 static void import_(node ***q)
 {
-	int from = isword("from"); struct mod *m; name *n; next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next(); while (x.tok != L_NL && x.tok != L_EOF && !(!from && x.tok == ',')) next(); if (scope != home || depth_) oops("import is only possible at the left edge", NULL);
-	if (!m->ran && m->done) m->ran = 1; if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; }
-	if (x.tok == ',') oops("one import for each line", NULL);
+	int from = isword("from"); struct mod *m; name *n; do { next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next(); while (x.tok != L_NL && x.tok != L_EOF && !(!from && x.tok == ',')) next(); if (scope != home || depth_) oops("import is only possible at the left edge", NULL);
+	if (!m->ran && m->done) m->ran = 1; if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; } } while (x.tok == ',');
 }
 static void simple(node ***q)
 {
@@ -845,11 +844,11 @@ static struct mod *module(name *n)	/* n.lyne beside the program, or in one of th
 	brief_ = 0; m = mem(sizeof *m); m->nm = n; m->ran = -1; s = p; { char *f = mem(strlen(p) + 1); memcpy(f, p, strlen(p) + 1); m->file = f; } m->src = b; m->end = b + l; m->next = mods; mods = m; brief_ = 1; return m;
 }
 static void over(void) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); if (x.tok == L_IN) { int d = 0; do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); } }	/* a line and what belongs to it */
-static void using(void)	/* import a, import a as b, from a import b, c */
+static void using(void)	/* import a, b, import a as b, from a import b, c */
 {
-	int from = isword("from"); struct mod *m; struct use *u; name *n; next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next();
+	int from = isword("from"); struct mod *m; struct use *u; name *n; do { next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next();
 	if (from) { if (!word("import")) oops("'import' is missing here", NULL); do { if (x.tok != L_NAME) oops(x.tok == '*' ? "write the names that you need" : "a name is missing here", NULL); u = tmp_(sizeof *u); u->mod = home; u->nm = u->what = x.nm; u->m = m; next(); if (word("as")) u->nm = x.nm, next(); u->next = uses_; uses_ = u; } while (skip(',')); } else { u = tmp_(sizeof *u); u->mod = home; u->nm = n; u->m = m; if (word("as")) u->nm = x.nm, next(); u->next = uses_; uses_ = u; }
-	if (m->ran < 0) { struct lex k = x; name *kh = home; m->ran = 0; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; skim(); home = scope = kh; x = k; }
+	if (m->ran < 0) { struct lex k = x; name *kh = home; m->ran = 0; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; skim(); home = scope = kh; x = k; } } while (!from && x.tok == ',');
 }
 static void skim(void)	/* the first look at a file: its functions, records and imports */
 { next(); while (x.tok != L_EOF) { if (isword("def")) definition(); else if (isword("record") && follows() != '=') record(); else if (x.tok == L_NL) next(); else { if ((isword("import") || isword("from")) && follows() != '=') using(); over(); } } }

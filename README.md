@@ -78,19 +78,19 @@ Against C, the same eleven jobs written the way one writes them in each language
 
 | | PicoLyne | gcc -O2 | gcc -O3 | PicoLyne needs, of the time of -O2 |
 |---|---|---|---|---|
-| Mandelbrot set, 48 x 24 | 3 299 | 3 509 | 3 509 | 0.94 |
-| `fib(18)` | 577 | 648 | 648 | 0.89 |
-| primes below 8192 | 1 173 | 1 259 | 1 259 | 0.93 |
-| sum of 2000 fractions | 63 | 83 | 83 | 0.76 |
-| product of two lists of 2000 fractions | 80 | 83 | 84 | 0.96 |
-| CRC-16 of 256 numbers | 90 | 96 | 66 | 0.94 |
-| mean of neighbours in a list of 2000 | 170 | 177 | 136 | 0.96 |
-| Collatz, all numbers below 1000 | 3 507 | 3 231 | 3 100 | 1.09 |
-| bubble sort of 150 numbers | 1 381 | 1 236 | 1 236 | 1.12 |
-| matrix 16 x 16 in flat lists | 268 | 233 | 139 | 1.15 |
-| greatest common divisor, 59 x 59 pairs | 1 117 | 975 | 975 | 1.15 |
+| Mandelbrot set, 48 x 24 | 3 310 | 3 513 | 3 513 | 0.94 |
+| `fib(18)` | 584 | 652 | 652 | 0.90 |
+| primes below 8192 | 1 180 | 1 263 | 1 264 | 0.93 |
+| sum of 2000 fractions | 78 | 88 | 87 | 0.89 |
+| CRC-16 of 256 numbers | 97 | 100 | 70 | 0.97 |
+| greatest common divisor, 59 x 59 pairs | 972 | 980 | 979 | 0.99 |
+| mean of neighbours in a list of 2000 | 181 | 181 | 141 | 1.00 |
+| Collatz, all numbers below 1000 | 3 516 | 3 236 | 3 105 | 1.09 |
+| bubble sort of 150 numbers | 1 389 | 1 240 | 1 241 | 1.12 |
+| matrix 16 x 16 in flat lists | 275 | 237 | 143 | 1.16 |
+| product of two lists of 2000 fractions | 102 | 87 | 88 | 1.17 |
 
-PicoLyne wins seven of them against `gcc -O2` and loses four: Collatz, bubble sort, the matrix and the greatest common divisor. `gcc -O3` is faster than PicoLyne in six of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not. These numbers come from the simulated board, too: its clock model was set after measurements on a real RP2350A, but the waiting time for the flash is not in it, and nothing here was measured on a real board yet.
+PicoLyne wins six of them against `gcc -O2`, one is even, and it loses four: Collatz, bubble sort, the matrix and the product of two lists. `gcc -O3` is faster than PicoLyne in six of the eleven, by up to a half. The two jobs with fractions in lists took 63 and 80 in an earlier measurement, for a reason that has not been found. PicoLyne checks every index and every division on top, C does not. These numbers come from the simulated board, too: its clock model was set after measurements on a real RP2350A, but the waiting time for the flash is not in it, and nothing here was measured on a real board yet.
 
 ### What it does not try to be
 Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. `4 / 2` prints `2`, and texts inside of a printed list have double quotes.
@@ -187,7 +187,7 @@ An index outside of a list, a missing key, a division by zero, a text that is no
 `raise "too hot"` makes an error of your own. There is one kind of error only, a text. What a function had in memory when it went wrong is given back.
 
 ## Several files
-`import tools` uses `tools.lyne` beside the program (or in `/usr/local/lib/lyne`): `tools.area(3)`, `tools.limit`. Also `import tools as t` and `from tools import area, Ball`. What stands outside of functions there runs once.
+`import tools` uses `tools.lyne` beside the program (or in `/usr/local/lib/lyne`, or `/usr/local/share/lyne`, where packages put theirs): `tools.area(3)`, `tools.limit`. Also `import tools as t`, `import tools, motor` and `from tools import area, Ball`. What stands outside of functions there runs once.
 
 ### Ready-made modules
 Every minute into a file, and now at `http://pico.local/climate`:
@@ -212,6 +212,8 @@ They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME`
 | `hcsr04` | distance by ultrasound: `hcsr04.distance(2, 3)`, in cm |
 | `mpu6050` | `mpu6050.start()`, `x, y, z = mpu6050.acceleration()`, `rotation()`, `roll, pitch = mpu6050.tilt()` |
 | `stepper` | 28BYJ-48 with its driver board: `stepper.start(10, 11, 12, 13)`, `stepper.turn(90)` |
+
+For robots there is the package [`robot-parts`](../packages/robot-parts) with `motor` `encoder` `pid` `diffdrive` `pca9685`, see [docs/robots.md](../docs/robots.md): `pkg install robot-parts`.
 
 A display with an SSD1306 needs none: `run("oled at 0 'Kitchen'")` writes line 0, `run("oled -b '{t:.1f} C'")` in large letters.
 
@@ -249,6 +251,7 @@ They stand at the left edge and wait their turn: the main program runs to its en
 | `i2c_read(0x76, 0xd0, 1)`, `i2c_write(0x76, [0xf4, 0x27])` | address, register, how many bytes: a list; SDA is pin 4, SCL pin 5 |
 | `serial(9600)`, `send "text"`, `receive()` | the serial port on pins 0 and 1; `serial(9600, 4)` on 4 and 5 |
 | `temp()` | the temperature of the chip |
+| `peek(0x40028004)`, `poke(0x40023000, 1 << 11)` | a register of the chip, for what has no word of its own: the RP2350 datasheet has their numbers |
 | `millis()`, `micros()`, `time("%H:%M")` | clocks |
 
 The serial port has no memory of its own beyond 32 characters: at 9600 baud a long event does no harm for 30 ms, at 115200 for 2 ms.
@@ -263,6 +266,30 @@ The serial port has no memory of its own beyond 32 characters: at 9600 baud a lo
 | `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
 
 The pages are at `http://pico.local`, one request at a time, about half a second for each on the simulated board. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages, unless `web password` has set a password for them; an address that only has to be opened to switch something can also be opened by a link in somebody else's page.
+
+### Servers and callers
+A chat for everybody on the network, `nc pico.local 7000`:
+
+    record Client:                # what the program wants to know about each of them; .id and .address are there anyway
+        name = ""
+
+    when client on 7000:
+        print "Your name? ", end="" to client
+    when line from client:
+        if not client.name: client.name = line
+        else: print client.name, "says", line to clients
+    when client leaves:
+        print client.name, "has left" to clients
+
+| | |
+|---|---|
+| `print .. to client`, `to clients` | to the one whose event it is; to all of them. `clients` is a list of records |
+| `close client`, `client.id`, `client.address` | hangs up; a number that no other has; where the call comes from |
+| `tv = connect("192.168.1.20", 5000)` | calls somebody; an error when nobody answers |
+| `print "on" to tv`, `when line from tv:`, `when tv leaves:` | the same for a call of your own |
+| `connected(tv)`, `receive(tv)`, `close(tv)` | is it still there; what has come without the end of a line |
+
+Up to five callers at a time.
 
 ## More functions
 Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3. `int("ff", 16)` reads another base.
