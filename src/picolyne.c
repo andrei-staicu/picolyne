@@ -363,7 +363,7 @@ static node *instance(struct def *d, node **v, int n)	/* calls a function of the
 	if (!t) { brief_ = 2; t = lasting(sizeof *t); brief_ = 1; t->nm = nm; t->d = d; t->line = line_; t->next = insts; insts = t; memcpy(t->types, types, sizeof types); t->pokes = t->fails = t->swaps = t->drops = 1; t->rf = fact(nm, n_ret); t->nres = t->rf->n; t->f = lasting(sizeof *t->f); t->f->kind = K_FUNC; t->f->glob = 1; t->f->nm = d->nm; if (stack_used() < 6000) make(t); else late = 1; }
 	for (i = 0; i < d->np; i++) { node *w = arg_(v[i], types[i], t->pokes); if (w->next || w->op == N_NUM || w == *q) { node *c = tmp_(sizeof *c); *c = *w; c->next = NULL; w = c; } *q = w; q = &w->next; }
 	if (t->pokes) pokes++; swaps += t->swaps; drops += t->drops; if (t->fails) fails = 1; owner.f = NULL;
-	{ type *ft, *rt; node *r; if (!t->rf->t && (t->rf->set || !t->done) && !settled) { unsure = 1; return number(0, &t_any); } rt = t->rf->t ? known(t->rf->t) : t->rf->set ? &t_int : &t_void; ft = func_of(isrec(rt) ? list_of(rt) : rt); ft->open = 1; { type *k2 = t->f->t; t->f->t = ft; r = call(var(t->f), a, d->np); t->f->t = k2; } if (!t->pokes) r->s = (sym *)4; if (trying && t->fails) r->v |= 256; if (owned(ft->of)) temps = 1; if (isrec(rt)) r = deref(field(r, 8, ptr_to(rt))); if (t->nres > 1) multi = t, multin = r; return r; }
+	{ type *ft, *rt; node *r; if (!t->rf->t && (t->rf->set || !t->done) && !settled) { unsure = 1; return number(0, &t_any); } rt = t->rf->t ? known(t->rf->t) : t->rf->set ? &t_int : &t_void; ft = func_of(isrec(rt) ? list_of(rt) : rt); ft->open = 1; { type *k2 = t->f->t; t->f->t = ft; r = call(var(t->f), a, d->np); t->f->t = k2; } if (!t->pokes) r->s = (sym *)4; if (trying && t->fails) r->v |= 256; if (owned(ft->of)) temps = 1; if (isrec(rt)) r = deref(field(r, 8, ptr_to(rt))); if ((t->nres = t->rf->n) > 1) multi = t, multin = r; return r; }
 }
 /* ---- methods and functions that look at the type ---- */
 static node *pickfield(type *e, node **which)	/* after "key =": a field of a record */
@@ -657,10 +657,16 @@ static void give_back(node ***q)	/* after 'return' */
 {
 	node *g = mk(S_GOTO, NULL, NULL, NULL), *v, *a = NULL; struct fact *rf; struct site *s; int n = 1; if (!cur) oops("return is only possible in a function", NULL); rf = cur->rf;
 	if (x.tok != L_NL && x.tok != L_EOF) {
-		v = expr(); single(v); if (!rf->set) rf->set = 1, changed = 1; learn(rf, norm(v->t));
+		v = expr(); if (multin == v && multi && x.tok != ',') {	/* return f(x), where f gives several: all of them go on */
+			struct inst *t = multi; int i; sym *h = hidden(known(norm(v->t))); type *y; if (!rf->set) rf->set = 1, changed = 1; learn(rf, norm(v->t)); emit(q, stm(assign(var(h), kept(v)))); h->v = 2;
+			for (i = 1; i < t->nres; i++) { char b[10] = "result0"; struct fact *f; sym *m = more(t, i, &y), *o; node *w = owned(y) ? lib("pl_take", y, addr_of(var(m)), NULL, NULL, NULL) : var(m); if (any(y)) { unsure = 1; continue; } b[6] += i; f = fact(cur->nm, intern(b, 7)); learn(f, norm(y)); o = more(cur, i, &y); if (any(y)) continue; w = fit(w, y, "the result"); emit(q, stm(assign(var(o), owned(y) ? lib(istext(y) ? "pl_own" : "pl_lown", y, var(o), mine(w), NULL, NULL) : w))); }
+			n = t->nres; v = var(h); needout = 1; goto have;
+		}
+		single(v); if (!rf->set) rf->set = 1, changed = 1; learn(rf, norm(v->t));
 		if (x.tok == ',') {
 			type *y; sym *h = hidden(known(norm(v->t))); emit(q, stm(assign(var(h), kept(isrec(v->t) ? (oops("records cannot be one of several results", NULL), v) : v)))); while (skip(',')) { char b[10] = "result0"; struct fact *f; if (n > 7) oops("at most 8 results", NULL); b[6] += n; f = fact(cur->nm, intern(b, 7)); v = expr(); single(v); if (isrec(v->t)) oops("records cannot be one of several results", NULL); learn(f, norm(v->t)); { sym *m = more(cur, n, &y); node *o = var(m); if (!any(y)) { v = fit(v, y, "the result"); emit(q, stm(assign(o, owned(y) ? lib(istext(y) ? "pl_own" : "pl_lown", y, var(m), mine(v), NULL, NULL) : v))); } } n++; }
 			v = var(h); needout = 1; }
+have:		if (n == 1 && any(v->t)) return;	/* not known yet: it may be several */
 		if (rf->n && rf->n != n) { retry(); wrong("this function returns a different number of values elsewhere", NULL); } if (rf->n != n) rf->n = n, changed = 1;
 		if (ret && !changed) { type *t = ret->t; if (isrec(v->t)) v = lib("pl_rec", list_of(v->t), num1(what(list_of(v->t))), num1(v->t->n), at(v), NULL); else if (cur->ret && isrec(cur->ret)) { retry(); wrong("this function returns a record elsewhere", NULL); } v = fit(v, t, "the result"); a = stm(assign(var(ret), kept(v))); }
 	}

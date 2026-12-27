@@ -15,3 +15,7 @@ no "q" in this JSON
 "12" is not a number
 1.07374e+09 -2147483648 2147483647
 b c
+0 small [1, 2]
+19 t18 [18]
+end 0.5
+end 0.5
