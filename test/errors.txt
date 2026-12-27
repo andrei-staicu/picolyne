@@ -154,3 +154,30 @@ a = b
 ---
 match 3:
     pass
+---
+when line from client: print line
+---
+when client leaves: print 1
+---
+when client on 70000: print 1
+---
+when client on 7000: print "x" to "y"
+---
+record Client:
+    id = 5
+when client on 7000: pass
+---
+record A:
+    x = 5
+    x = 6
+print A()
+---
+when client on 7000: print client.name
+---
+when client on 7000 print 5
+---
+x = connect("127.0.0.1", 7999)
+---
+line = 5
+when client on 7000: pass
+when line from client: print line

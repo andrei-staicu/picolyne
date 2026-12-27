@@ -17,7 +17,8 @@ struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; int 
 struct rec { struct rec *next; name *nm, *mod; type *t; sym *zero; }; static struct rec *recs;
 struct mod { struct mod *next; name *nm; const char *file, *src, *end; int ran, done; }; static struct mod *mods; struct use { struct use *next; name *mod, *nm, *what; struct mod *m; }; static struct use *uses_;	/* nm in mod is what in m, or all of m */
 static struct var *globals, *vars; static struct inst *cur, *multi; static node *multin; static int needout; static name *scope, *home, *n_main, *n_ret; static int temps, tries, looptries; static sym *ret;
-static node *events, **eq; static int nwhen, nevent; static struct site { struct site *next; node *n; } *sites;	/* the places where a function returns */
+static node *events, **eq; static int nwhen, nevent, callers; static sym *caller, *nobody; static struct rec *client_;	/* callers: there is a 'when client on'; caller: which record is 'client', outside of its events it is one of nobody */
+static struct site { struct site *next; node *n; } *sites;	/* the places where a function returns */
 static int swaps, drops;	/* a list of the main program is replaced; elements go away */
 static int pokes, fails;	/* lists, or texts of others, are changed in the function that is being read; something in it can go wrong */
 static struct { struct fact *f; int deep; } owner;	/* whose variable the last expression was, and how many [ ] below it */
@@ -133,7 +134,7 @@ static sym *libfn(const char *s, type *r)	/* every one is made once */
 { static struct libf { struct libf *next; const char *s; type *r; sym *f; } *all[32]; u32 h = 0, i; struct libf *l; for (i = 0; s[i]; i++) h = h * 5 + s[i]; h &= 31; for (l = all[h]; l; l = l->next) if (l->r == r && !strcmp(l->s, s)) return l->f; { int k = brief_; type *f; brief_ = 0; l = mem(sizeof *l); l->s = s; l->r = r; f = func_of(r); f->open = 1; l->f = library(s, f); l->next = all[h]; all[h] = l; brief_ = k; } return l->f; }
 static node *lib(const char *s, type *r, node *a, node *b, node *c, node *d)
 {
-	static const char grows[] = " pl_more pl_add pl_addt pl_addl pl_addr pl_del pl_pop pl_rpop pl_insert pl_open pl_clear pl_extend pl_put pl_unkey pl_sort pl_sortby pl_reverse pl_rset pl_remove ", trap[] = " pl_char pl_int pl_float pl_at pl_del pl_pop pl_rpop pl_best pl_get pl_unkey pl_idiv pl_imod pl_fdiv pl_fmod pl_read pl_write pl_append pl_output pl_fetch pl_pin pl_level pl_analog pl_pwm pl_servo pl_raise pl_i2cw pl_i2cr pl_pixels pl_pick pl_base pl_pos pl_serve pl_pulse pl_serial pl_remove ";
+	static const char grows[] = " pl_more pl_add pl_addt pl_addl pl_addr pl_del pl_pop pl_rpop pl_insert pl_open pl_clear pl_extend pl_put pl_unkey pl_sort pl_sortby pl_reverse pl_rset pl_remove pl_client pl_rest ", trap[] = " pl_char pl_int pl_float pl_at pl_del pl_pop pl_rpop pl_best pl_get pl_unkey pl_idiv pl_imod pl_fdiv pl_fmod pl_read pl_write pl_append pl_output pl_fetch pl_pin pl_level pl_analog pl_pwm pl_servo pl_raise pl_i2cw pl_i2cr pl_pixels pl_pick pl_base pl_pos pl_serve pl_pulse pl_serial pl_remove pl_connect ";
 	node *l = NULL, **q = &l, *v[4]; int i, g = among(grows, s); v[0] = a; v[1] = b; v[2] = c; v[3] = d;
 	for (i = 0; i < 4 && v[i]; i++) { node *w = v[i]; if (w->op == N_NUM || w->next) { w = tmp_(sizeof *w); *w = *v[i]; w->next = NULL; } *q = w; q = &w->next; }
 	if (owned(r) && r != &t_void) temps = 1; if (g) pokes++; if (g && among(" pl_del pl_pop pl_rpop pl_clear pl_unkey pl_remove pl_rset ", s)) drops++; l = call(var(libfn(s, r)), l, i); if (l->op != N_CALL) return l; if (!g) l->s = (sym *)4; if (trying && among(trap, s)) l->v |= 256; if (among(trap, s)) fails = 1; return l;
@@ -143,7 +144,7 @@ static node *field(node *l, int off, type *t) { node *n; if (l->op == N_VAR && i
 static node *seq(node *a, node *b) { return mk(N_COMMA, b->t, a, b); } static node *both_(node *a, node *b) { return a ? seq(a, b) : b; }
 static sym *hidden(type *t) { sym *s = local(NULL, t); return s; }
 static node *stms(node *list, node *v) { return mk(N_STM, v->t, list, v); }
-static node *expr(void);
+static node *expr(void), *whom(int many);
 static node *number_(node *n) { if (n->t == &t_any) return n; if (!num_(n->t)) { retry(); wrong(istext(n->t) ? "a number is needed here, not a text: int(..) or float(..) make one" : phrase("a number is needed here, not ", called(n->t), NULL, NULL), NULL); } return n; }
 static node *text_(node *n) { if (n->t == &t_any) return cast(n, &t_text); if (!istext(n->t)) { retry(); wrong(phrase("a text is needed here, not ", called(n->t), num_(n->t) ? ": str(..) makes one" : NULL, NULL), NULL); } return n; }
 static node *whole_(node *n) { number_(n); if (n->t->k == T_FLOAT) { retry(); wrong("a whole number is needed here: int(..) makes one", NULL); } return cast(n, &t_int); }
@@ -182,7 +183,7 @@ static node *plain_(node *n) { return n->op == N_VAR || n->op == N_DEREF ? n : d
 static node *fieldof(node *n, name *m)
 {
 	sym *s; struct rec *r; node *f; type *t = n->t; n = plain_(n); for (s = t->m; s && s->nm != m; s = s->next) ;
-	if (!s) { char *b = mem(400), *p = b; const char *q; retry(); *p++ = ' '; for (s = t->m; s; s = s->next) { for (q = s->nm->s_; *q && p < b + 390; ) *p++ = *q++; *p++ = ' '; } *p = 0; unknown("this record has no field '", m->s_, b, 2, spot); }
+	if (!s) { char *b = mem(400), *p = b; const char *q; retry(); *p++ = ' '; for (s = t->m; s; s = s->next) { for (q = s->nm->s_; *q && p < b + 390; ) *p++ = *q++; *p++ = ' '; } *p = 0; if (client_ && client_->t == t) unknown("fields of a client stand under 'record Client:', there is no '", m->s_, b, 2, spot); unknown("this record has no field '", m->s_, b, 2, spot); }
 	for (r = recs; r && r->t != t; r = r->next) ; f = member(n, m); f->t = s->t; owner.f = r ? fact(r->nm, m) : NULL; owner.deep = 0; return f;
 }
 static node *into(node *l, node *v)	/* l is an element, a field or a record: gets the value v */
@@ -294,8 +295,8 @@ static int arguments(node **v, int max, const char *f)
 static const char builtin[] =
 	"upper\0pl_upper\0tt\0lower\0pl_lower\0tt\0strip\0pl_strip\0tt\0lstrip\0pl_lstrip\0tt\0rstrip\0pl_rstrip\0tt\0find\0pl_find\0itt\0startswith\0pl_starts\0btt\0endswith\0pl_ends\0btt\0count\0pl_count\0itt\0replace\0pl_replace\0tttt\0isnumber\0pl_isnum\0bt\0isdigit\0pl_isdigit\0bt\0join\0pl_join\0ttT\0ljust\0pl_ljust\0tti\0rjust\0pl_rjust\0tti\0center\0pl_center\0tti\0index\0pl_pos\0ittn\0\1\0"
 	"chr\0pl_chr\0ti\0ord\0pl_ord\0it\0input\0pl_input\0tt?\0read\0pl_read\0tt\0write\0pl_write\0vtt\0append\0pl_append\0vtt\0exists\0pl_exists\0bt\0run\0pl_run\0it\0output\0pl_output\0tt\0fetch\0pl_fetch\0ttt?\0start_fetch\0pl_ask\0vtt?\0fetched\0pl_fetched\0t\0time\0pl_time\0tt?\0arg\0pl_arg\0ti\0args\0pl_args\0i\0eof\0pl_eof\0b\0random\0pl_random\0iii\0"
-	"button\0pl_button\0b\0temperature\0pl_temp\0f\0temp\0pl_temp\0f\0analog\0pl_analog\0fin\0pwm\0pl_pwm\0viifn\0servo\0pl_servo\0vifn\0millis\0millis\0i\0micros\0micros\0i\0"
-	"json\0pl_pick\0tttt?n\0serve\0pl_serve\0vin\0path\0pl_path\0t\0query\0pl_query\0tt\0reply\0pl_reply\0vtt?\0serial\0pl_serial\0vii?n\0send\0pl_send\0vt\0receive\0pl_receive\0t\0pulse\0pl_pulse\0iiiin\0i2c_read\0pl_i2cr\0liiin\0i2c_write\0pl_i2cw\0viLn\0pixels\0pl_pixels\0viLn\0"
+	"peek\0pl_peek\0ii\0poke\0pl_poke\0vii\0button\0pl_button\0b\0temperature\0pl_temp\0f\0temp\0pl_temp\0f\0analog\0pl_analog\0fin\0pwm\0pl_pwm\0viifn\0servo\0pl_servo\0vifn\0millis\0millis\0i\0micros\0micros\0i\0"
+	"json\0pl_pick\0tttt?n\0serve\0pl_serve\0vin\0path\0pl_path\0t\0query\0pl_query\0tt\0reply\0pl_reply\0vtt?\0serial\0pl_serial\0vii?n\0send\0pl_send\0vt\0receive\0pl_receive\0t\0connect\0pl_connect\0itin\0connected\0pl_there\0bi\0pulse\0pl_pulse\0iiiin\0i2c_read\0pl_i2cr\0liiin\0i2c_write\0pl_i2cw\0viLn\0pixels\0pl_pixels\0viLn\0"
 	"sin\0sinf\0ff\0cos\0cosf\0ff\0tan\0tanf\0ff\0asin\0asinf\0ff\0acos\0acosf\0ff\0atan\0atanf\0ff\0atan2\0atan2f\0fff\0sqrt\0sqrtf\0ff\0exp\0expf\0ff\0log\0logf\0ff\0log10\0log10f\0ff\0log2\0log2f\0ff\0hypot\0hypotf\0fff\0\1\0";
 static const char *entry(const char *n, int method) { const char *p = builtin; int part = 1; for (;;) { if (*p == 1) { if (!part || method) return NULL; part = 0; p += 2; continue; } if (part == method) { if (!n) maybe(p); else if (!strcmp(p, n)) return p + strlen(p) + 1; } p += strlen(p) + 1; p += strlen(p) + 1; p += strlen(p) + 1; } }
 static type *sigtype(int c) { return c == 't' ? &t_text : c == 'i' ? &t_int : c == 'f' ? &t_float : c == 'b' ? &t_bool : c == 'l' ? list_of(&t_int) : &t_void; }
@@ -546,6 +547,7 @@ static node *primary(void)
 	if (follows() == '.') { struct mod *m = modnamed(nm); if (m) { next(); next(); if (x.tok != L_NAME) oops("a name is missing after the point", NULL); nm = x.nm; s = nm->s_; spot = x.at; next(); if (x.tok == '(') { next(); if ((d = findef(nm, m->nm))) return callargs(d); if ((r = findrec(nm, m->nm))) return construct(r); } else if ((v = shared_(m->nm, nm))) return value(v); retry(); wrong(phrase("the file ", m->nm->s_, ".lyne has no '", phrase(s, "'", NULL, NULL)), NULL); } }
 	next(); if (x.tok != '(') { struct use *u = used(nm); if (u && u->what && (v = shared_(u->m->nm, u->what))) return value(v); if (!strcmp(s, "input")) return cast(lib("pl_ready", &t_int, NULL, NULL, NULL, NULL), &t_bool); if ((e = entry(s, 0)) && !e[strlen(e) + 2]) return lib(e, sigtype(e[strlen(e) + 1]), NULL, NULL, NULL, NULL); retry(); if (e || among(special_, s) || findef(nm, home)) wrong("'@' needs ( )", s); unknown("there is no '", s, " true false pi pin ", 0, spot); }
 	if ((r = findrec(nm, home))) { next(); return construct(r); } if ((d = findef(nm, home))) { next(); return callargs(d); }
+	if (!strcmp(s, "receive") && x.tok == '(') { next(); if (skip(')')) return lib("pl_receive", &t_text, NULL, NULL, NULL, NULL); n = whom(0); want(')'); owner.f = NULL; return lib("pl_hear", &t_text, n, NULL, NULL, NULL); }
 	{ const char *sp = spot; if ((n = special(nm))) return n; if ((e = entry(s, 0))) { next(); return builtin_call(e, s, NULL); } unknown("there is no function '", s, special_, 0, sp); }
 }
 static node *postfix(void)
@@ -605,7 +607,10 @@ static node *compared(void)
 }
 static node *negation(void) { node *n; if (word("not")) { n = yes(negation()); return cast(n->op == N_NUM ? num1(!n->v) : mk(N_NOT, &t_int, n, NULL), &t_bool); } return compared(); }
 static node *both(void) { node *n = negation(); while (word("and")) n = cast(binary(N_LAND, yes(n), yes(negation())), &t_bool); return n; }
-static node *either(void) { node *n = both(); while (word("or")) n = cast(binary(N_LOR, yes(n), yes(both())), &t_bool); return n; }
+static node *either(void)	/* of two texts it is the first one that is not empty, as in Python: name or "nobody" */
+{
+	node *n = both(), *m, *first; while (word("or")) { m = both(); if (n->t == &t_any || m->t == &t_any) { if (!isbox(n->t) && !isrec(n->t) && !isbox(m->t) && !isrec(m->t)) { n = var(hidden(&t_any)); continue; } } if (!istext(n->t) || !istext(m->t)) { n = cast(binary(N_LOR, yes(n), yes(m)), &t_bool); continue; } first = NULL; n = once(n, &first); owner.f = NULL; n = both_(first, cast(cond(lib("pl_len", &t_int, n, NULL, NULL, NULL), n, m), &t_text)); } return n;
+}
 static node *ternary(void)
 {
 	node *n = either(), *c, *b, *r; const char *sp = x.at; if (!isword("if")) return n; next(); c = yes(either()); if (!word("else")) oops("'else' is missing here", NULL); b = expr(); spot = sp; owner.f = NULL; if (any(n->t) || any(b->t)) return any(n->t) ? b : n;
@@ -625,18 +630,24 @@ static void tofar(void) { oops(opened ? phrase("the lines that belong to '", ope
 static void block(node ***q) { if (x.tok != L_NL) { line(q); return; } next(); if (x.tok != L_IN) tofar(); next(); while (x.tok != L_OUT && x.tok != L_EOF) line(q); if (x.tok == L_OUT) next(); }
 static struct lex skip_block(void) { struct lex b = x; int d = 0; if (x.tok != L_NL) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); return b; } next(); if (x.tok != L_IN) tofar(); do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); return b; }
 static void hardware(node ***q, node *p) { int how = word("on") ? 1 : word("off") ? 0 : word("toggle") ? 2 : word("pullup") ? 3 : word("pulldown") ? 4 : -1; node *v; if (how < 0) { if (!skip('=')) oops("on, off, toggle or = is missing here", NULL); v = yes(expr()); } else v = num1(how); emit(q, stm(p ? lib("pl_pin", &t_void, p, v, here(), NULL) : lib("pl_led", &t_void, v, NULL, NULL, NULL))); }
+static node *whom(int many)	/* a caller, or what connect() gave; many: all callers */
+{
+	node *n = expr(); if (isrec(n->t) && client_ && n->t == client_->t) return fieldof(n, client_->t->m->nm); if (many && islist(n->t) && client_ && n->t->elem == client_->t) return n;
+	if (n->t == &t_any) return n; if (!isint(n->t)) { retry(); wrong("this needs a client or what connect(..) gave", NULL); } return whole_(n);
+}
 static void print_(node ***q)
 {
 	struct fm f = { 0 }; struct lex by, ending; int br = x.tok == '(', first = 1; f.q = &f.first; by.tok = ending.tok = 0;
-	if (br) { struct lex k = x; int d = 0; do { if (x.tok == '(') d++; if (x.tok == ')') d--; next(); if (d == 1 && isword("sep") && follows() == '=') { next(); next(); if (x.tok != L_TEXT) oops("sep needs a text", NULL); by = x; } } while (d && x.tok != L_EOF && x.tok != L_NL); br = x.tok == L_NL || x.tok == L_EOF; x = k; if (br) next(); }
+	if (br) { struct lex k = x; int d = 0; do { if (x.tok == '(') d++; if (x.tok == ')') d--; next(); if (d == 1 && isword("sep") && follows() == '=') { next(); next(); if (x.tok != L_TEXT) oops("sep needs a text", NULL); by = x; } } while (d && x.tok != L_EOF && x.tok != L_NL); br = x.tok == L_NL || x.tok == L_EOF || isword("to"); x = k; if (br) next(); }
 	while (x.tok != L_NL && x.tok != L_EOF && !(br && x.tok == ')')) {
 		if (isword("end") && follows() == '=') { next(); next(); if (x.tok != L_TEXT) oops("end needs a text", NULL); ending = x; next(); if (!skip(',')) break; continue; }
 		if (by.tok && isword("sep") && follows() == '=') { next(); next(); next(); if (!skip(',')) break; continue; }
 		if (!first) { if (by.tok) { struct lex k = x; pieces(&f, by.s, by.n, 1); x = k; } else put(&f, " ", 1); } first = 0;
-		if (x.tok == L_TEXT) { struct lex k = x; next(); if (x.tok == ',' || x.tok == L_NL || x.tok == L_EOF || x.tok == ')') { struct lex after = x; x = k; pieces(&f, k.s, k.n, 1); x = after; if (!skip(',')) break; continue; } x = k; }
+		if (x.tok == L_TEXT) { struct lex k = x; next(); if (x.tok == ',' || x.tok == L_NL || x.tok == L_EOF || x.tok == ')' || isword("to")) { struct lex after = x; x = k; pieces(&f, k.s, k.n, 1); x = after; if (!skip(',')) break; continue; } x = k; }
 		{ node *v; spot = x.at; v = expr(); spot = spot ? spot : x.at; show(&f, v, "", 0); } if (!skip(',')) break;
 	}
-	if (br) want(')'); if (ending.tok) { struct lex k = x; pieces(&f, ending.s, ending.n, 1); x = k; } else put(&f, "\n", 1); emit(q, stm(formatted(&f, "pl_print", &t_int)));
+	if (br) want(')'); if (isword("to")) { node *c, *t; next(); if (ending.tok) { struct lex k = x; pieces(&f, ending.s, ending.n, 1); x = k; } else put(&f, "\n", 1); c = whom(1); t = formatted(&f, "pl_fmt", &t_text); emit(q, stm(lib(islist(c->t) ? "pl_tellall" : "pl_tell", &t_void, c, t, NULL, NULL))); return; }
+	if (ending.tok) { struct lex k = x; pieces(&f, ending.s, ending.n, 1); x = k; } else put(&f, "\n", 1); emit(q, stm(formatted(&f, "pl_print", &t_int)));
 }
 static void single(node *v) { if (multin == v && multi) wrong("this function gives several values: a, b = ..", NULL); if (v->t->k == T_VOID) wrong("this gives no value", NULL); }
 static void give(node ***q, name *nm, node *v)	/* nm = v */
@@ -686,9 +697,8 @@ static void several(node ***q, struct lex start, int n)	/* a, b = ..: all values
 static struct mod *module(name *n); static void toplevel(node ***q);
 static void import_(node ***q)
 {
-	int from = isword("from"); struct mod *m; name *n; next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next(); while (x.tok != L_NL && x.tok != L_EOF && !(!from && x.tok == ',')) next(); if (scope != home || depth_) oops("import is only possible at the left edge", NULL);
-	if (!m->ran && m->done) m->ran = 1; if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; }
-	if (x.tok == ',') oops("one import for each line", NULL);
+	int from = isword("from"); struct mod *m; name *n; do { next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next(); while (x.tok != L_NL && x.tok != L_EOF && !(!from && x.tok == ',')) next(); if (scope != home || depth_) oops("import is only possible at the left edge", NULL);
+	if (!m->ran && m->done) m->ran = 1; if (!m->ran) { struct lex k = x; struct var *kv = vars; name *kh = home; const char *sp = spot; m->ran = 1; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; vars = NULL; toplevel(q); home = scope = kh; vars = kv; x = k; line_ = x.line; file_ = x.file; spot = sp; } } while (x.tok == ',');
 }
 static void simple(node ***q)
 {
@@ -704,6 +714,7 @@ static void simple(node ***q)
 		if ((isword("exit") || isword("quit")) && nx == '(' && !findef(x.nm, home)) { next(); next(); emit(q, stm(lib("exit", &t_void, x.tok == ')' ? num1(0) : whole_(expr()), NULL, NULL, NULL))); want(')'); return; }
 		if (isword("raise")) { node *v; next(); if (x.tok == L_NAME && follows() == '(' && !findef(x.nm, home) && !entry(x.nm->s_, 0) && !among(special_, x.nm->s_)) { next(); next(); v = x.tok == ')' ? cast(text("error", 5), &t_text) : expr(); want(')'); } else v = expr(); emit(q, stm(lib("pl_raise", &t_void, text_(v), here(), NULL, NULL))); return; }
 		if (isword("reply") && nx != '(') { node *t, *k = cast(text("", 0), &t_text); next(); t = text_(expr()); if (skip(',')) k = text_(expr()); emit(q, stm(lib("pl_reply", &t_void, t, k, NULL, NULL))); return; }
+		if (isword("close") && !findef(x.nm, home)) { next(); emit(q, stm(lib("pl_hangup", &t_void, whom(0), NULL, NULL, NULL))); return; }
 		if (isword("send") && nx != '(') { next(); emit(q, stm(lib("pl_send", &t_void, text_(expr()), NULL, NULL, NULL))); return; }
 		if (isword("import") || isword("from")) { import_(q); return; }
 	}
@@ -734,12 +745,25 @@ static void simple(node ***q)
 }
 static void segment(node *b, int event);
 static void event(node *n) { nevent++; if (split) segment(n, 1); else emit(&eq, n); }
+static int comes(const char *w) { struct lex k = x; int r; next(); r = isword(w); x = k; line_ = x.line; return r; }
+static node *calling(node ***pq, node ***oq)	/* after 'when': client on PORT, line from X, X leaves; pq: what comes before the block, oq: behind it */
+{
+	node *c, *e; sym *h; int mine_ = isword("client") && callers; if (isword("client") && comes("on")) { struct var *l = shared_(home, intern("clients", 7)); if (home != n_main) oops("clients are for the main program, not for a file that is imported", NULL); next(); next(); h = hidden(ptr_to(client_->t)); c = lib("pl_client", h->t, value(l), whole_(expr()), addr_of(var(client_->zero)), here()); c = truth(assign(var(h), c)); goto client; }
+	if (isword("line") && comes("from")) {
+		struct var *w = var_(x.nm, &t_text); next(); next(); if (!w->s->glob) { if (!w->f->shared) w->f->shared = changed = 1; } if (w->lent) return num1(0); e = addr_of(var(w->s)); if (!isword("client") || follows() != ':') { c = truth(lib("pl_said", &t_int, whom(0), cast(e, ptr_to(&t_int)), NULL, NULL)); goto out; }
+		if (!callers) oops("there is no 'when client on PORT:' in this program", NULL); next(); h = hidden(ptr_to(client_->t)); c = truth(assign(var(h), lib("pl_spoke", h->t, cast(e, ptr_to(&t_int)), NULL, NULL, NULL))); goto client; }
+	if (x.tok != L_NAME || !comes("leaves")) return NULL; if (mine_) { next(); h = hidden(ptr_to(client_->t)); c = truth(assign(var(h), lib("pl_gone", h->t, NULL, NULL, NULL, NULL))); next(); goto client; } if (isword("client")) oops("there is no 'when client on PORT:' in this program", NULL);
+	c = truth(lib("pl_over", &t_int, whom(0), NULL, NULL, NULL)); next(); goto out;
+client:	emit(pq, stm(assign(var(caller), var(h)))); emit(oq, stm(assign(var(caller), var(nobody))));
+out:	temps = 0; return c;
+}
 static void waiting(const char *s)	/* after 'every' or 'when' */
 {
-	node *c, *b = NULL, *n; sym *g; int level = 1; name *edge; opened = s; if (scope != home || depth_) oops("'@' is only possible at the left edge", s); next(); temps = 0;
+	node *c, *b = NULL, *n, *pre = NULL, **pq = &pre, *post = NULL, **oq = &post; sym *g; int level = 1; name *edge; opened = s; if (scope != home || depth_) oops("'@' is only possible at the left edge", s); next(); temps = 0;
 	if (*s == 'e') { g = global(NULL, array_of(&t_int, 2)); reserve(g, 1); c = truth(lib("pl_due", &t_int, addr_of(var(g)), duration(), NULL, NULL)); }
 	else {
 		if (isword("input") && follows() == ':') next(), c = lib("pl_ready", &t_int, NULL, NULL, NULL, NULL); else if (isword("fetched") && follows() == ':') next(), c = lib("pl_answer", &t_int, NULL, NULL, NULL, NULL); else if (isword("serial") && follows() == ':') next(), c = lib("pl_heard", &t_int, NULL, NULL, NULL, NULL);
+		else if ((c = calling(&pq, &oq))) { depth_++; b = round_(); depth_--; if (pre) { emit(&pq, b); emit(&pq, post); b = pre; } n = mk(S_IF, NULL, b, NULL); n->c = c; event(n); return; }
 		else if (isword("request")) { next(); c = clean(lib("pl_request", &t_int, x.tok == ':' ? cast(text("", 0), &t_text) : text_(expr()), NULL, NULL, NULL)); }
 		else {
 			struct lex k = x; c = NULL; if (isword("pin")) { int kind = 0; node *p; next(); p = whole_(primary()); edge = x.tok == L_NAME ? x.nm : NULL; if (edge && (!strcmp(edge->s_, "falls") || !strcmp(edge->s_, "rises") || !strcmp(edge->s_, "changes"))) { kind = edge->s_[0] == 'f' ? 1 : edge->s_[0] == 'r' ? 2 : 3; next(); c = lib("pl_edge", &t_int, p, num1(kind), here(), NULL); } else x = k; }
@@ -789,20 +813,24 @@ static void definition(void)
 	struct def *d = tmp_(sizeof *d), *o; next(); if (x.tok != L_NAME) oops("a function needs a name", NULL); d->nm = x.nm; d->mod = home; d->line = x.line; for (o = defs; o; o = o->next) if (o->nm == d->nm && o->mod == home) oops("there are two functions '@'", d->nm->s_); next(); want('(');
 	while (x.tok != ')') { int i; if (d->np == 8) oops("at most 8 parameters", NULL); if (x.tok != L_NAME) oops(x.tok == '*' ? "the number of parameters is fixed here: use a list" : "a name is missing here", NULL); for (i = 0; i < d->np; i++) if (d->par[i] == x.nm) oops("this parameter is there twice", NULL); d->par[d->np] = x.nm; next(); if (skip('=')) { *(d->dflt[d->np] = tmp_(sizeof x)) = x; { int k = 0; while (!((x.tok == ',' || x.tok == ')') && !k)) { if (x.tok == '(' || x.tok == '[' || x.tok == '{') k++; if (x.tok == ')' || x.tok == ']' || x.tok == '}') k--; if (x.tok == L_EOF) oops("')' is missing here", NULL); next(); } } } else if (d->np && d->dflt[d->np - 1]) oops("parameters without a value of their own come first", NULL); d->np++; if (x.tok == ':') oops("types are found by the compiler: just the name", NULL); if (!skip(',')) break; }
 	want(')'); if (x.tok == L_ARROW) oops("types are found by the compiler: just ':'", NULL); opened = "def"; want(':'); d->body = x;
-	{ struct lex k = x; if (x.tok == L_NL) { next(); if (x.tok == L_IN) next(); } if (isword("return")) { const char *from; int c = 0; next(); d->value = x; from = x.at; while (x.tok != L_NL && x.tok != L_EOF) { if (x.tok == ',' && x.paren == d->value.paren) c = 1; if (x.tok == L_NAME && x.nm == d->nm) d->deep++; next(); } d->deep = d->deep < 2 ? 5 : d->deep < 3 ? 4 : 2; if (x.at - from < 90 && x.at != from && !c) { if (k.tok != L_NL) d->simple = 1; else { next(); d->simple = x.tok == L_OUT || x.tok == L_EOF; } } } x = k; }
+	{ struct lex k = x; if (x.tok == L_NL) { next(); if (x.tok == L_IN) next(); } if (isword("return")) { const char *from; int c = 0, deep; next(); d->value = x; from = x.at; deep = x.paren - (x.tok == '(' || x.tok == '[' || x.tok == '{'); while (x.tok != L_NL && x.tok != L_EOF) { if (x.tok == ',' && x.paren == deep) c = 1; if (x.tok == L_NAME && x.nm == d->nm) d->deep++; next(); } d->deep = d->deep < 2 ? 5 : d->deep < 3 ? 4 : 2; if (x.at - from < 90 && x.at != from && !c) { if (k.tok != L_NL) d->simple = 1; else { next(); d->simple = x.tok == L_OUT || x.tok == L_EOF; } } } x = k; }
 	d->body = skip_block(); d->next = defs; defs = d;
 }
 static u32 fixed(const void *p, u32 n) { u32 o = data_room(n + 9, 4); memset(data_ + o, 0, n + 9); memcpy(data_ + o + 8, p, n); return o + 8; }	/* a text or an empty list, as it looks in memory, that is never given back */
+static void aside(struct lex *l, const char *s, u32 n) { const char *f = x.file; memset(l, 0, sizeof *l); l->src = l->p = s; l->end = s + n; l->file = f; l->line = 1; l->bol = 1; }
 static void record(void)
 {
+	struct lex user = { 0 };
 	struct rec *r = tmp_(sizeof *r), *o_; type *t; sym **q; u32 o = 0, init[32], ref[32]; memset(init, 0, sizeof init); memset(ref, 0, sizeof ref); next(); if (x.tok != L_NAME) oops("a record needs a name", NULL); r->nm = x.nm; r->mod = home; for (o_ = recs; o_; o_ = o_->next) if (o_->nm == r->nm && o_->mod == home) oops("there are two records '@'", r->nm->s_); next(); opened = "record"; want(':'); if (x.tok != L_NL) oops("the fields follow on the next lines", NULL); next(); if (x.tok != L_IN) tofar(); next();
 	{ struct fact *f = fact(r->nm, n_ret); if (!f->t) { f->t = mem(sizeof *t); f->t->k = T_STRUCT; f->t->align = 4; } t = f->t; } t->m = NULL; t->n = 0; q = &t->m;
-	while (x.tok != L_OUT && x.tok != L_EOF) {
-		sym *m = tmp_(MEMBER); node *v; type *y; struct fact *f; const char *at = x.at; if (x.tok != L_NAME) oops("a field looks like: name = value", NULL); if (isword("def")) oops("functions stand beside the record: def move(ball): ball.x += 1", NULL); m->nm = x.nm; next(); if (x.tok == ':') oops("types are found by the compiler: name = value", NULL); want('='); f = fact(r->nm, m->nm); if (o == 31) oops("at most 31 fields", NULL);
+	if (callers == 1 && home == n_main && !strcmp(r->nm->s_, "Client")) { static const char own[] = "id = 0\naddress = \"\"\n"; user = x; aside(&x, own, sizeof own - 1); next(); client_ = r; }
+	for (;;) {
+		if (x.tok == L_EOF && user.src) { x = user; user.src = NULL; line_ = x.line; } if (x.tok == L_OUT || x.tok == L_EOF) break; {
+		sym *m = tmp_(MEMBER), *o_; node *v; type *y; struct fact *f; const char *at = x.at; if (x.tok != L_NAME) oops("a field looks like: name = value", NULL); if (isword("def")) oops("functions stand beside the record: def move(ball): ball.x += 1", NULL); m->nm = x.nm; next(); if (x.tok == ':') oops("types are found by the compiler: name = value", NULL); want('='); f = fact(r->nm, m->nm); for (o_ = t->m; o_; o_ = o_->next) if (o_->nm == m->nm) fault(at, client_ == r && o_->off < 8 ? "a client has its own '@' already" : "this record has two fields '@'", m->nm->s_); if (o == 31) oops("at most 31 fields", NULL);
 		if (x.tok == L_TEXT) { struct fm s = { 0 }; if (!plain(x.s, x.n)) oops("a field begins with a plain text", NULL); s.q = &s.first; pieces(&s, x.s, x.n, -1); next(); if (s.n) put(&s, "", 1), ref[o] = fixed(s.b, s.n); y = &t_text; }
 		else if (x.tok == '[' || x.tok == '{') { int d = x.tok == '{'; next(); if (x.tok != (d ? '}' : ']')) oops("a list or dictionary in a record begins empty", NULL); next(); y = d ? dict_of(&t_void, 3) : list_of(&t_void); }
 		else { v = unary(); if (v->op != N_NUM || !num_(v->t)) fault(at, "a field begins with a plain number, true, false, a text, [] or {}", NULL); y = norm(v->t); if (f->t && f->t->k == T_FLOAT) v = cast(v, &t_float); init[o] = v->v; }
-		learn(f, y); m->t = known(f->t); if (isbox(m->t)) { u32 l[6] = { 0 }; l[3] = owns(m->t); ref[o] = fixed(l, 24); *(u32 *)(data_ + ref[o] - 4) = what(m->t); } if (owned(m->t)) t->n |= 1 << o; m->off = 4 * o++; *q = m; q = &m->next; newline(); }
+		learn(f, y); m->t = known(f->t); if (isbox(m->t)) { u32 l[6] = { 0 }; l[3] = owns(m->t); ref[o] = fixed(l, 24); *(u32 *)(data_ + ref[o] - 4) = what(m->t); } if (owned(m->t)) t->n |= 1 << o; m->off = 4 * o++; *q = m; q = &m->next; newline(); } }
 	if (x.tok == L_OUT) next(); t->size = 4 * o; r->t = t; r->zero = global(NULL, t); reserve(r->zero, 0); memcpy(data_ + r->zero->off, init, 4 * o); for (o = 0; o < 32; o++) if (ref[o]) { sym *s; brief_ = 2; s = global(NULL, &t_int); brief_ = 1; s->def = 1; s->off = ref[o]; data_ref(r->zero->off + 4 * o, var(s)); } r->next = recs; recs = r;
 }
 /* ---- files ---- */
@@ -810,17 +838,17 @@ static const char *first_file;
 static void skim(void);
 static struct mod *module(name *n)	/* n.lyne beside the program, or in one of the places for everybody */
 {
-	static const char *const places[] = { "", "/usr/local/lib/lyne/", "/usr/share/lyne/" }; struct mod *m; char p[200]; int i; u32 k, l; char *b = NULL; const char *s; for (m = mods; m; m = m->next) if (m->nm == n) return m;
-	for (i = 0; i < 3 && !b; i++) { k = 0; if (!i) { for (l = 0, s = first_file; *s; s++) if (*s == '/') l = s - first_file + 1; if (l > 120) l = 0; memcpy(p, first_file, l); k = l; } else for (s = places[i]; *s; ) p[k++] = *s++; for (s = n->s_; *s && k < 190; ) p[k++] = *s++; memcpy(p + k, ".lyne", 6); b = whole(p, &l, NULL); }
-	if (!b) { on_error = NULL; oops(among(" time machine math random sys os network socket json re utime ujson urequests requests uasyncio asyncio rp2 neopixel ", n->s_) ? "there is no module '@' and none is needed: wait, pin, random, sin, json, fetch .. are part of the language" : "there is no @.lyne beside this program, in /usr/local/lib/lyne or /usr/share/lyne", n->s_); }
+	static const char *const places[] = { "", "/usr/local/lib/lyne/", "/usr/local/share/lyne/", "/usr/share/lyne/" }; struct mod *m; char p[200]; int i; u32 k, l; char *b = NULL; const char *s; for (m = mods; m; m = m->next) if (m->nm == n) return m;
+	for (i = 0; i < 4 && !b; i++) { k = 0; if (!i) { for (l = 0, s = first_file; *s; s++) if (*s == '/') l = s - first_file + 1; if (l > 120) l = 0; memcpy(p, first_file, l); k = l; } else for (s = places[i]; *s; ) p[k++] = *s++; for (s = n->s_; *s && k < 190; ) p[k++] = *s++; memcpy(p + k, ".lyne", 6); b = whole(p, &l, NULL); }
+	if (!b) { on_error = NULL; oops(among(" time machine math random sys os network socket json re utime ujson urequests requests uasyncio asyncio rp2 neopixel ", n->s_) ? "there is no module '@' and none is needed: wait, pin, random, sin, json, fetch .. are part of the language" : "there is no @.lyne beside this program, in /usr/local/lib/lyne, /usr/local/share/lyne or /usr/share/lyne", n->s_); }
 	brief_ = 0; m = mem(sizeof *m); m->nm = n; m->ran = -1; s = p; { char *f = mem(strlen(p) + 1); memcpy(f, p, strlen(p) + 1); m->file = f; } m->src = b; m->end = b + l; m->next = mods; mods = m; brief_ = 1; return m;
 }
 static void over(void) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); if (x.tok == L_IN) { int d = 0; do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); } }	/* a line and what belongs to it */
-static void using(void)	/* import a, import a as b, from a import b, c */
+static void using(void)	/* import a, b, import a as b, from a import b, c */
 {
-	int from = isword("from"); struct mod *m; struct use *u; name *n; next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next();
+	int from = isword("from"); struct mod *m; struct use *u; name *n; do { next(); if (x.tok != L_NAME) oops("the name of a file is missing here", NULL); n = x.nm; m = module(n); next();
 	if (from) { if (!word("import")) oops("'import' is missing here", NULL); do { if (x.tok != L_NAME) oops(x.tok == '*' ? "write the names that you need" : "a name is missing here", NULL); u = tmp_(sizeof *u); u->mod = home; u->nm = u->what = x.nm; u->m = m; next(); if (word("as")) u->nm = x.nm, next(); u->next = uses_; uses_ = u; } while (skip(',')); } else { u = tmp_(sizeof *u); u->mod = home; u->nm = n; u->m = m; if (word("as")) u->nm = x.nm, next(); u->next = uses_; uses_ = u; }
-	if (m->ran < 0) { struct lex k = x; name *kh = home; m->ran = 0; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; skim(); home = scope = kh; x = k; }
+	if (m->ran < 0) { struct lex k = x; name *kh = home; m->ran = 0; memset(&x, 0, sizeof x); x.src = x.p = m->src; x.end = m->end; x.file = m->file; x.line = 1; x.bol = 1; home = scope = m->nm; skim(); home = scope = kh; x = k; } } while (!from && x.tok == ',');
 }
 static void skim(void)	/* the first look at a file: its functions, records and imports */
 { next(); while (x.tok != L_EOF) { if (isword("def")) definition(); else if (isword("record") && follows() != '=') record(); else if (x.tok == L_NL) next(); else { if ((isword("import") || isword("from")) && follows() != '=') using(); over(); } } }
@@ -839,13 +867,20 @@ static void toplevel(node ***q)
 	for (v = vars; v; v = v->next) { if (v->s->glob || v->alias || v->lent) continue; if (isrec(v->t)) { int i; for (i = 0; i < 32; i++) if (v->t->n >> i & 1) { node *m = var(v->s); m->t = &t_int; m->v = 4 * i; m->s->taken = 1; emit(&beginq, stm(assign(m, num1(0)))); } } else emit(&beginq, stm(assign(var(v->s), number(0, v->t)))); }
 }
 static void latecomers(void) { while (late) { struct inst *t; late = 0; for (t = insts; t; t = t->next) if (!t->begun) make(t); } }
+static int answers(const char *p, const char *e) { for (; p < e; p++) { if (e - p > 12 && !memcmp(p, "when client ", 12)) { const char *q = p + 12; while (*q == ' ') q++; if (q + 2 < e && q[0] == 'o' && q[1] == 'n') return 1; } while (p < e && *p != '\n') p++; } return 0; }	/* is there a 'when client on'? */
+static void reception(node ***q)	/* the list of callers, and one that is nobody */
+{
+	type *t = client_->t, *l = list_of(t); name *n = intern("clients", 7), *c = intern("client", 6); struct var *v; struct fact *f = fact(home, n); sym *none; f->shared = 1; learn(f, l); fact(home, c)->shared = 1; learn(fact(home, c), t); v = shared_(home, n); emit(q, stm(put_in(v, newlist(l))));
+	brief_ = 2; none = global(NULL, l); reserve(none, 1); caller = global(NULL, ptr_to(t)); reserve(caller, 1); nobody = global(NULL, ptr_to(t)); reserve(nobody, 1); v = lasting(sizeof *v); v->nm = c; v->mod = home; v->f = fact(home, c); v->t = t; v->alias = 1; v->s = caller; v->next = globals; globals = v; brief_ = 1;
+	emit(q, stm(assign(var(none), lib("pl_lown", l, number(0, l), lib("pl_rec", l, num1(what(l)), num1(t->n), addr_of(var(client_->zero)), NULL), NULL, NULL)))); emit(q, stm(assign(var(nobody), field(var(none), 8, ptr_to(t))))); emit(q, stm(assign(var(caller), var(nobody)))); temps = swaps = pokes = drops = 0;
+}
 static void look_at(const char *b, u32 n, const char *path)	/* until everything is known about the program; then it is written */
 {
 	int pass; node *first, **q; sym *m; settled = changed = split = late = 0; brief_ = 1; bottom = (u32)__builtin_frame_address(0); first_file = path; heads_ = 1;
 	for (pass = 0; pass < 40; pass++) {
 		struct mod *o; on_error = NULL; start_again(); settled = pass && !changed; if (__builtin_setjmp(again)) { nest = 0; latecomers(); continue; } changed = unsure = 0; on_error = retry;
-		memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; defs = NULL; insts = NULL; recs = NULL; uses_ = NULL; for (o = mods; o; o = o->next) o->ran = -1; globals = vars = NULL; cur = multi = NULL; scope = home = n_main; ret = NULL; events = NULL; eq = &events; nwhen = nevent = nuser = late = depth_ = tries = looptries = pokes = fails = swaps = drops = nest = 0; trying = talk_; sites = NULL; spot = opened = NULL; begin_ = NULL; beginq = &begin_; begin_function(); first = NULL; q = &first; segq = &segs;
-		skim(); trying_ = trying; memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; toplevel(&q);
+		memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; defs = NULL; insts = NULL; recs = NULL; uses_ = NULL; for (o = mods; o; o = o->next) o->ran = -1; globals = vars = NULL; cur = multi = NULL; scope = home = n_main; ret = NULL; events = NULL; eq = &events; client_ = NULL; nwhen = nevent = nuser = late = depth_ = tries = looptries = pokes = fails = swaps = drops = nest = 0; trying = talk_; sites = NULL; spot = opened = NULL; begin_ = NULL; beginq = &begin_; begin_function(); first = NULL; q = &first; segq = &segs;
+		callers = answers(b, x.end); skim(); if (callers && !client_) { aside(&x, " Client:\n    id = 0\n    address = \"\"\n", 37); x.bol = 0; callers = 2; record(); client_ = recs; } trying_ = trying; memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; if (callers) reception(&q); toplevel(&q);
 		latecomers();
 		if (split) { struct seg *s; for (s = segs; s && s != *segq; s = s->next) s->f->t = func_of(&t_void), emit(s->event ? &eq : &q, stm(call(var(s->f), NULL, 0))); }
 		if (nevent) { node *l; emit(&eq, stm(lib("pl_rest", &t_void, num1(nwhen), NULL, NULL, NULL))); depth_ = 1; l = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, events, NULL), NULL); emit(&q, l); }

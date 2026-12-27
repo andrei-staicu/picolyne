@@ -1,3 +1,5 @@
 # a file that has only functions, and nothing that runs
 import onlydefs
 onlydefs.hello("you")
+import onlydefs as o, tools as t
+o.hello(t.last())

@@ -180,13 +180,15 @@ int pl_run(const char *c) { int r = system(c); return r < 0 ? r : r >> 8 & 255; 
 char *pl_output(const char *c) { char *p, t[24]; u32 n; snprintf32(t, 24, "/tmp/.pl%d", getpid()); p = pl_cat("{ ", c); p = pl_cat(p, "\n} >"); pl_run(pl_cat(p, t)); p = pl_read(t); unlink(t); n = strlen(p); if (n && p[n - 1] == '\n') p[n - 1] = 0; return p; }
 static char *quote(const char *t) { return pl_cat(pl_cat("'", pl_replace(t, "'", "'\\''")), "'"); }
 static char *sent(const char *c, int *st) { char *p, t[24]; snprintf32(t, 24, "/tmp/.pl%d", getpid()); *st = pl_run(pl_cat(pl_cat(c, " >"), t)); p = pl_read(t); unlink(t); return p; }
+static char *curl(const char *u, const char *body)	/* what is wanted stands before the address: our curl reads no options after it; @ at the beginning would be the name of a file */
+{ char *c = "curl -sfL "; if (pl_len(body)) c = *body == '@' ? pl_cat(pl_cat("printf %s ", quote(body)), " | curl -sfL -d @- ") : pl_cat(pl_cat("curl -sfL -d ", quote(body)), " "); return pl_cat(c, quote(u)); }
 /* in the background, one after the other; the answer is in a file that gets its name when it is complete */
 static char *slot(void) { return pl_fmt("/tmp/.pf%d", getpid()); }
 static void onward(void) { if (S->busy || !S->queue || !S->queue->n) return; pl_run(((char **)S->queue->p)[0]); pl_del(S->queue, 0, 0); S->busy = 1; }
-void pl_ask(const char *u, const char *body) { char *f = slot(), *c = pl_cat("{ curl -sfL ", quote(u)); if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); if (!S->queue) S->queue = list_(4 << 8 | L_TEXT, 1); pl_addt(S->queue, pl_fmt("%s > %st || : > %st; mv %st %s; } &", c, f, f, f, f)); onward(); }
+void pl_ask(const char *u, const char *body) { char *f = slot(), *c = pl_cat("{ ", curl(u, body)); if (!S->queue) S->queue = list_(4 << 8 | L_TEXT, 1); pl_addt(S->queue, pl_fmt("%s > %st || : > %st; mv %st %s; } &", c, f, f, f, f)); onward(); }
 int pl_answer(void) { return S->busy && pl_exists(slot()); }
 char *pl_fetched(void) { char *p; if (!S->busy) return room_(0); while (!pl_exists(slot())) usleep(20000); p = pl_read(slot()); unlink(slot()); S->busy = 0; onward(); return p; }
-char *pl_fetch(const char *u, const char *body) { int st; char *c, *p; while (S->busy && !pl_answer()) usleep(20000); c = pl_cat("curl -sfL ", quote(u)); if (pl_len(body)) c = pl_cat(pl_cat(c, " -d "), quote(body)); p = sent(c, &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
+char *pl_fetch(const char *u, const char *body) { int st; char *p; while (S->busy && !pl_answer()) usleep(20000); p = sent(curl(u, body), &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
 char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quote(pl_cat("+", f))) : "date '+%H:%M:%S'"); }
 char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
@@ -204,8 +206,8 @@ static const char asks[] = "#!/bin/sh\n# made by PicoLyne: asks the program with
 static void page(const char *p) { char *f = pl_cat("/root/www", p); if (f[strlen(f) - 1] == '/') f = pl_cat(f, "index.cgi"); if (!pl_exists(f)) { pl_write(f, asks); SYS(15, f, 0755, 0); } }
 static void waited(void) { struct dir *d; struct dirent *e; char *f, *t, *q; int n; if (!(d = opendir(WEB))) return; while ((e = readdir(d))) if ((n = strlen(e->d_name)) > 2 && !strcmp(e->d_name + n - 2, ".q")) break; if (!e) { closedir(d); return; }
 	f = pl_fmt("%s/%s", WEB, e->d_name); closedir(d); t = pl_read(f); unlink(f); q = strchr(t, '\n'); if (!q) return; *q++ = 0; f[strlen(f) - 1] = 0; if (!strcmp(t + (strlen(t) > 9 ? strlen(t) - 9 : 0), "index.cgi")) t[strlen(t) - 9] = 0; free(S->path); free(S->query); S->path = strdup(t); { char *b = strchr(q, '\n'); if (b) *b++ = 0; S->query = strdup(b && *b ? b : q); } S->file = pl_own(S->file, f); S->conn = -1; }
-void pl_serve(int port, int line) { u16 a[8] = { 2, (u16)(port >> 8 | port << 8) }; int one = 1, f = syscall(281, 2, 1, 0, 0, 0, 0); if (S->web > 0) close(S->web - 1); S->web = 0; if (f < 0) { mkdir(WEB, 0755); mkdir("/root/www", 0755); pico("web 1", NULL, 0); S->web = -1; return; } syscall(294, f, 1, 2, (long)&one, 4, 0); if (syscall(282, f, (long)a, 16, 0, 0, 0) < 0 || SYS(284, f, 2, 0) < 0) { close(f); stop_(line, "port %d is taken", port); return; } S->web = f + 1; }
-static void answer(const char *head, const char *t, const char *type) { int n = pl_len(t), i = 0, r; char b[160]; if (!S->conn) return; if (!pl_len(type)) type = *T0(t) == '<' ? "text/html; charset=utf-8" : *T0(t) == '{' || *T0(t) == '[' ? "application/json" : "text/plain; charset=utf-8"; if (S->conn < 0) { pl_write(pl_cat(S->file, "t"), pl_fmt("Status: %s\nContent-Type: %s\n\n%s", head, type, t)); rename(pl_cat(S->file, "t"), pl_cat(S->file, "a")); S->conn = 0; return; } r = snprintf32(b, 160, "HTTP/1.0 %s\r\nContent-Type: %.60s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", head, type, n); write(S->conn - 1, b, r); while (i < n && (r = write(S->conn - 1, t + i, n - i)) > 0) i += r; close(S->conn - 1); S->conn = 0; }
+void pl_serve(int port, int line) { u16 a[8] = { 2, (u16)(port >> 8 | port << 8) }; int one = 1, f = syscall(281, 2, 1, 0, 0, 0, 0); if (S->web > 0) close(S->web - 1); S->web = 0; if (f < 0) { if (!mkdir(WEB, 0)) SYS(198, WEB, 0, 33), SYS(15, WEB, 0770, 0); /* pages run as www */ mkdir("/root/www", 0755); pico("web 1", NULL, 0); S->web = -1; return; } syscall(294, f, 1, 2, (long)&one, 4, 0); if (syscall(282, f, (long)a, 16, 0, 0, 0) < 0 || SYS(284, f, 2, 0) < 0) { close(f); stop_(line, "port %d is taken", port); return; } S->web = f + 1; }
+static void answer(const char *head, const char *t, const char *type) { int n = pl_len(t), i = 0, r; char b[160]; if (!S->conn) return; if (!pl_len(type)) type = *T0(t) == '<' ? "text/html; charset=utf-8" : *T0(t) == '{' || *T0(t) == '[' ? "application/json" : "text/plain; charset=utf-8"; if (S->conn < 0) { unlink(pl_cat(S->file, "t")); put_(pl_cat(S->file, "t"), pl_fmt("Status: %s\nContent-Type: %s\n\n%s", head, type, t), 0200); rename(pl_cat(S->file, "t"), pl_cat(S->file, "a")); S->conn = 0; return; } r = snprintf32(b, 160, "HTTP/1.0 %s\r\nContent-Type: %.60s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", head, type, n); write(S->conn - 1, b, r); while (i < n && (r = write(S->conn - 1, t + i, n - i)) > 0) i += r; close(S->conn - 1); S->conn = 0; }
 void pl_reply(const char *t, const char *type) { answer("200 OK", t, type); }
 static int among_(const char *want) { u32 h = 7; const char *p; int i; for (p = want; *p; p++) h = h * 31 + *p; for (i = 0; i < 8; i++) if (S->pages[i] == h) return 1; for (i = 0; i < 7 && S->pages[i]; i++) ; S->pages[i] = h; return 0; }	/* is there a file for this page already? */
 int pl_request(const char *want) { int n = pl_len(want); if (!S->web) pl_serve(8080, 0); if (S->web < 0 && n && want[n - 1] != '*' && !among_(want)) page(want); if (!S->conn || S->taken) return 0; if (n && want[n - 1] == '*' ? strncmp(S->path, want, n - 1) : n && strcmp(S->path, want)) return 0; return S->taken = 1; }
@@ -217,6 +219,52 @@ static void visitor(void)
 	b = need(max + 1); b[0] = 0; for (;;) { struct { int fd; short want, got; } w = { fd, 1, 0 }; if ((e = strstr(b, "\r\n\r\n"))) { if (!len) { for (q = b; q < e; q = strstr(q, "\r\n") + 2) if (!strncmp(q, "Content-", 8) && (q[8] | 32) == 'l') len = atoi(strchr(q, ':') + 1); } if (n >= (u32)(e + 4 - b) + len) break; } if (n == max || poll(&w, 1, 1000) <= 0 || (r = read(fd, b + n, max - n)) <= 0) { k = !e; break; } b[n += r] = 0; }
 	p = strchr(b, ' '); if (k || !p) { close(fd); free(b); return; } p++; q = p + strcspn(p, " \r"); if (*q) *q = 0; q = strchr(p, '?'); if (q) *q++ = 0; free(S->path); free(S->query); S->path = strdup(p); S->query = strdup(len && e ? e + 4 : q ? q : ""); free(b); S->conn = fd + 1;
 }
+/* ---- calls from and to other computers. A call has a number; for a caller that is the first field of a record in the
+ * list 'clients', the second one is the address. Each round of the events takes one line of one of them. ---- */
+#define LINE 512
+struct call { struct call *next; int id, fd, n, old; u8 client, told; char b[LINE]; };		/* fd -1: it is over, but there may be lines left; old: how many rounds ago */
+struct port { struct port *next; int port, fd; u32 last; };		/* fd -1: the board listens, and has to be asked */
+static struct call *callof(int id) { struct call *c; for (c = S->calls; c && c->id != id; c = c->next) ; return c; }
+static void over_(struct call *c) { if (c->fd >= 0) close(c->fd); c->fd = -1; }
+static struct call *newcall(int fd, int client) { struct call *c = need(sizeof *c), **q; memset(c, 0, 24); c->fd = fd; c->client = client; c->id = ++S->ncalls; SYS(221, fd, 4, 04002); for (q = &S->calls; *q; q = &(*q)->next) ; return *q = c; }
+static int whole_(struct call *c) { char *e = memchr(c->b, '\n', c->n); return e ? e - c->b + 1 : c->n >= LINE - 1 || c->fd < 0 ? c->n : 0; }	/* how much of what came is a line; one that never ends is cut */
+static void hearken(struct call *c) { int r; if (c->fd < 0 || c->n >= LINE - 1 || !waiting(c->fd)) return; r = read(c->fd, c->b + c->n, LINE - 1 - c->n); if (r > 0) c->n += r; else if (r == 0 || S->err != 11) over_(c); }
+static char *taken(struct call *c, int n) { char *p, *o; int k = n; if (k && c->b[k - 1] == '\n') k--; if (k && c->b[k - 1] == '\r') k--; p = bring(c->b, k); for (o = p; k--; o++) if ((u8)*o < 32 && *o != '\t') *o = ' '; memmove(c->b, c->b + n, c->n -= n); return p; }	/* nothing in it moves a cursor or ends the text too early */
+static void soon(int ms) { if (!S->rest || ms < S->rest) S->rest = ms; }
+static int *place(struct call *c) { struct list *l = S->clients; u32 i; for (i = 0; l && i < l->n; i++) { int *p = (int *)(l->p + i * ESIZE(l)); if (*p == c->id) return p; } return NULL; }
+static int plug(u16 *a, u32 ip, int port) { a[0] = 2; a[1] = port >> 8 | port << 8; memcpy(a + 2, &ip, 4); return syscall(281, 2, 1, 0, 0, 0, 0); }
+void *pl_client(struct list *l, int port, const void *zero, int line)	/* somebody calls: a new record, NULL: nobody */
+{
+	struct port *q; char who[32]; int fd = -1, *p; u16 a[8] = { 0 }; int n = 16; S->clients = l; for (q = S->ports; q && q->port != port; q = q->next) ;
+	if (!q) { if (port < 1 || port > 65535) { stop_(line, "a port is a number from 1 to 65535"); return NULL; } q = need(sizeof *q); q->next = S->ports; S->ports = q; q->port = port; q->last = millis() - 100; q->fd = plug(a, 0, port); if (q->fd >= 0) { int one = 1; syscall(294, q->fd, 1, 2, (long)&one, 4, 0); if (syscall(282, q->fd, (long)a, 16, 0, 0, 0) < 0 || SYS(284, q->fd, 5, 0) < 0) goto bad; } }
+	if (q->fd >= 0) { soon(1000); if (!waiting(q->fd) || (fd = syscall(285, q->fd, (long)a, (long)&n, 0, 0, 0)) < 0) return NULL; { u8 *b = (u8 *)(a + 2); snprintf32(who, 32, "%d.%d.%d.%d", b[0], b[1], b[2], b[3]); } }
+	else { if ((int)(millis() - q->last) < 100) { soon(100); return NULL; } fd = net_accept(port, who, 32, 0); if (fd == -1) goto bad; if (fd < 0) { q->last = millis(); soon(100); return NULL; } who[strcspn(who, " ")] = 0; }
+	soon(1); pl_addr(l, zero); p = (int *)(l->p + (l->n - 1) * ESIZE(l)); *p = newcall(fd, 1)->id; p[1] = (int)pl_own((char *)p[1], bring(who, strlen(who))); return p;
+bad:	stop_(line, S->err == 13 ? "port %d is below 1024: only root may answer there" : S->err == 98 ? "port %d is taken by another program" : S->err == 24 ? "port %d: at most three ports can be open at a time" : "port %d cannot be opened", port); return NULL;
+}
+static struct call *next_(int id, int clients)	/* the next call with a line; whoever had his turn goes to the end */
+{
+	struct call *c, **q, **z; for (q = &S->calls; (c = *q); q = &c->next) { if (clients ? !c->client : c->id != id) continue; hearken(c); if (!whole_(c)) continue; if (clients) { *q = c->next; for (z = &S->calls; *z; z = &(*z)->next) ; *z = c; c->next = NULL; } return c; } return NULL;
+}
+void *pl_spoke(char **line)	/* one of the callers has sent a line */
+{ struct call *c = next_(0, 1); void *p; soon(1000); if (!c) return NULL; if (!(p = place(c))) { over_(c); c->n = 0; return NULL; } *line = pl_own(*line, taken(c, whole_(c))); return p; }
+int pl_said(int id, char **line) { struct call *c = next_(id, 0); soon(1000); if (!c) return 0; *line = pl_own(*line, taken(c, whole_(c))); return 1; }
+void *pl_gone(void) { struct call *c; void *p; S->leaves = 1; for (c = S->calls; c; c = c->next) if (c->client && c->fd < 0 && !c->n && !c->told) { c->told = 1; if ((p = place(c))) return p; } return NULL; }
+int pl_over(int id) { struct call *c = callof(id); if (!c || c->told) return 0; hearken(c); if (c->fd >= 0 || c->n) return 0; return c->told = 1; }
+int pl_connect(const char *host, int port, int line)
+{
+	int fd, r; u16 a[8] = { 0 }; u8 ip[4] = { 127, 0, 0, 1 }; const char *s = T0(host); for (r = 0; r < 4 && isdigit((u8)*s); r++, s += *s == '.') ip[r] = strtol(s, (char **)&s, 10); { u32 w; memcpy(&w, ip, 4); fd = plug(a, w, port); }
+	if (fd < 0) fd = net_connect(T0(host), port); else if (syscall(283, fd, (long)a, 16, 0, 0, 0) < 0) close(fd), fd = -1;
+	if (fd < 0) { stop_(line, "nobody answers at %.40s, port %d", T0(host), port); return 0; } return newcall(fd, 0)->id;
+}
+static void tell(struct call *c, const char *t)	/* who does not listen for a second is not there any more */
+{ int n = pl_len(t), r, k = 0; while (n && c->fd >= 0) { r = write(c->fd, t, n); if (r > 0) { t += r; n -= r; k = 0; continue; } if ((r < 0 && S->err != 11) || k++ == 50) { over_(c); c->n = 0; return; } { struct { int fd; short want, got; } w = { c->fd, 4, 0 }; usleep(1000); poll(&w, 1, 20); } } }
+void pl_tell(int id, const char *t) { struct call *c = callof(id); if (c) tell(c, t); }
+void pl_tellall(struct list *l, const char *t) { u32 i; for (i = 0; i < l->n; i++) pl_tell(*(int *)(l->p + i * ESIZE(l)), t); }
+void pl_hangup(int id) { struct call *c = callof(id); if (c) over_(c), c->n = 0; }
+int pl_there(int id) { struct call *c = callof(id); if (!c) return 0; hearken(c); return c->fd >= 0 || c->n; }
+char *pl_hear(int id) { struct call *c = callof(id); int i, n; if (!c) return room_(0); fflush(NULL); for (i = 0; i < 200; i++) { hearken(c); if ((n = whole_(c))) return taken(c, n); if (c->fd < 0) break; { struct { int fd; short want, got; } w = { c->fd, 1, 0 }; poll(&w, 1, 50); } } return room_(0); }	/* the next line, "" after ten seconds or at the end */
+static void tidy(void) { struct call *c, **q; for (q = &S->calls; (c = *q); ) { if (c->fd < 0 && !c->n && (c->told || (c->client ? !S->leaves : c->old++ > 1))) { int *p = c->client ? place(c) : NULL; if (p) pl_del(S->clients, ((char *)p - S->clients->p) / ESIZE(S->clients), 0); *q = c->next; free(c); } else q = &c->next; } }
 /* ---- edges of pins: the chip remembers them, so none is missed while the program does something else ---- */
 #define EDGE(p) (*(volatile u32 *)(0x40028230 + ((p) >> 3) * 4))
 int pl_edge(int p, int kind, int line) { if (pl_pins(p, line) < 0) return 0; if (!(S->watch >> p & 1)) { S->watch |= 1u << p; pl_level(p, line); EDGE(p) = 12u << (p & 7) * 4; return 0; } return ((kind & 1 ? S->fell >> p : 0) | (kind & 2 ? S->rose >> p : 0)) & 1; }
@@ -236,6 +284,7 @@ static int i2c1(u32 cmd) { u32 a = micros(); R(IB + 0x10) = cmd; while (!(R(IB +
 static void i2cto(int a) { if ((R(0x40028024) & 31) != 3) { route(4, 3, 0x5a); route(5, 3, 0x5a); } R(IB + 0x6c) = 0; R(IB) = 1 | 2 << 1 | 1 << 5 | 1 << 6 | 1 << 8; R(IB + 0x3c) = R(IB + 0x38) = 0; R(IB + 0x1c) = 600; R(IB + 0x20) = 900; R(IB + 0xa0) = 56; R(IB + 0x7c) = 46; R(IB + 4) = a & 127; R(IB + 0x6c) = 1; }
 struct list *pl_i2cr(int a, int reg, int n, int line) { struct list *l = pl_list(4 << 8 | L_INT, 0); int i, r; i2cto(a); r = i2c1(reg & 255); for (i = 0; i < n && r >= 0; i++) if ((r = i2c1(1 << 8 | (i ? 0 : 1 << 10) | (i + 1 == n ? 1 << 9 : 0))) >= 0) pl_add(l, r); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); return l; }
 void pl_i2cw(int a, struct list *l, int line) { u32 i; int r = 0; i2cto(a); for (i = 0; i < l->n && r >= 0; i++) r = i2c1((((int *)l->p)[i] & 255) | (i + 1 == l->n ? 1 << 9 : 0)); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); }
+int pl_peek(u32 a) { return R(a & ~3); } void pl_poke(u32 a, int v) { R(a & ~3) = v; }	/* registers of the chip; the kernel says which a program may reach */
 /* ---- a chain of WS2812 lights, 0xRRGGBB each: a part of the first PIO makes the signal, 10 ticks of 125 ns for a
  * bit. The radio has the third PIO, so nothing is reset here; state machine 3 and the last 4 instructions are taken. */
 #define PIO 0x50200000
@@ -257,7 +306,11 @@ char *pl_pick(const char *t, const char *path, const char *other, int line)	/* o
 }
 char *pl_json(const char *t, const char *path, int line) { return pl_pick(t, path, NULL, line); }
 void pl_rest(int polls)	/* after each round of the events: waits, but not longer than to the next one */
-{ struct { int fd; short want, got; } p[2]; int n = S->rest, k = 0; if (polls && (!n || n > 10)) n = UB ? 2 : 10; S->rest = 0; fflush(NULL); if (S->web > 0) p[k].fd = S->web - 1, p[k++].want = 1; if (S->tty && !S->eof) p[k].fd = 0, p[k++].want = 1; if (!S->conn) { if (k) poll(p, k, n); else usleep(n * 1000); } visitor(); edges(); }
+{
+	struct { int fd; short want, got; } p[20]; int n = S->rest, k = 0; struct call *c; struct port *o; if (polls && (!n || n > 10)) n = UB ? 2 : 10; S->rest = 0; fflush(NULL); if (S->web > 0) p[k].fd = S->web - 1, p[k++].want = 1; if (S->tty && !S->eof) p[k].fd = 0, p[k++].want = 1;
+	tidy(); for (o = S->ports; o && k < 6; o = o->next) if (o->fd >= 0) p[k].fd = o->fd, p[k++].want = 1; for (c = S->calls; c; c = c->next) { if (whole_(c) || c->fd < 0) n = 1; else if (k < 20) p[k].fd = c->fd, p[k++].want = 1; }
+	if (!S->conn) { if (k) poll(p, k, n); else usleep(n * 1000); } visitor(); edges();
+}
 int pl_pins(int p, int line) { if (p < 0 || p > 28 || (p > 22 && p < 26)) { pl_stop("the pin must be 0 to 22 or 26 to 28", line); return -1; } return p; }
 void pl_pin(int p, int how, int line) { if (pl_pins(p, line) < 0) return; if (how == 3) { gpio_mode(p, 2); return; } if (how == 4) { gpio_mode(p, 3); return; } if (how == 2) gpio_toggle(p); else gpio_write(p, how); if (!(R(0xd0000030) >> p & 1) || (R(0x40028004 + p * 8) & 31) != 5) gpio_mode(p, 1); }
 int pl_level(int p, int line) { if (pl_pins(p, line) < 0) return 0; if ((R(0x40028004 + p * 8) & 31) == 31) gpio_mode(p, 0); return gpio_read(p); }

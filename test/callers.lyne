@@ -1,0 +1,65 @@
+# One program that answers calls and makes them: both ends of three conversations, in a fixed order.
+record Client:
+    name = "nobody"
+    words = []
+    points = 1.5
+
+def others(text):
+    for c in clients:
+        if c.id != client.id: print "{client.name} says {text}" to c
+
+def nobody_there():
+    return client.name, client.id
+
+print len(clients)
+step = 0
+ann = 0
+bob = 0
+
+when client on 7411:
+    print "call", len(clients), client.address, client.name, client.points
+    print "name?", end="" to client
+
+when line from client:
+    if client.name == "nobody": client.name = line
+    elif line == "all": print "to", len(clients), "of you" to clients
+    elif line == "sum":
+        client.points += 1
+        print client.points, client.words to client
+    elif line == "quit": close client
+    else:
+        client.words.append(line)
+        others(line)
+
+when client leaves:
+    print "gone:", client.name, client.words
+
+when line from ann: print "ann hears [{line}]"
+when line from bob: print "bob hears [{line}]"
+when bob leaves: print "bob is alone", connected(bob), connected(ann)
+
+every 60 ms:
+    step += 1
+    if step == 1:
+        a, id = nobody_there()
+        print a, id
+        ann = connect("127.0.0.1", 7411)
+    elif step == 3:
+        bob = connect("localhost", 7411)
+        print "Bob" to bob
+        print "Ann" to ann
+    elif step == 5: print "one\r\ntwo", "\tthree" to ann
+    elif step == 7: print "sum\nall" to ann
+    elif step == 9: print("bye", "now", sep="-", end="\nquit\n") to bob
+    elif step == 12:
+        print len(clients)
+        close(ann)
+        print "nothing happens" to ann
+    elif step == 14:
+        print len(clients), connected(ann)
+        try:
+            x = connect("127.0.0.1", 7412)
+        except e:
+            print e
+        print "[" + receive(ann) + "]"
+        stop

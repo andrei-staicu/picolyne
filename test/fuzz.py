@@ -104,7 +104,7 @@ def program(sd):
     g = G(random.Random(sd)); o = ''
     for _ in range(g.r.randrange(0, 4)):
         f = g.new('f'); ps = [g.pick('itlm') for _ in range(g.r.randrange(0, 4))]; v = [g.new(p) for p in ps]; hdr = ', '.join(v); b = g.decl('    ', v, g.r.randrange(1, 3)); rt = g.pick('itit2')
-        if g.r.random() < .2: rt = g.pick('it'); o += 'def %s(%s): return %s\n' % (f, ', '.join(v[:len(ps)]), getattr(g, rt)(v[:len(ps)], 2)); g.fn.append((f, v[:len(ps)], rt)); continue
+        if g.r.random() < .2: rt = g.pick('it2'); o += 'def %s(%s): return %s\n' % (f, ', '.join(v[:len(ps)]), g.res(rt, v[:len(ps)], 2)); g.fn.append((f, v[:len(ps)], rt)); continue
         o += 'def %s(%s):\n%s%s    if %s: return %s\n%s    return %s\n' % (f, hdr, b, g.body(v, 2, '    ', 1), g.b(v, 2), g.res(rt, v, 2), g.body(v, 1, '    ', 1), g.res(rt, v, 3)); g.fn.append((f, v[:len(ps)], rt))
     v = []; o += g.decl('', v, 5)
     for _ in range(8): o += g.st(v, 3, '', 0)
