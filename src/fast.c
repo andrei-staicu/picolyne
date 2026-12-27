@@ -151,7 +151,7 @@ static void quick(node **q, node *n, node *prev)
 {
 	node *step, *body, **tail, *ask = NULL, *fast = NULL, **fq = &fast, *limit, *r, *old = n->next; int by = 0, i, known_ = 0, from = 0, rounds = -1, times = 1, line = n->line;
 	if (talk_ || spoiled || (n->v == DONE && !n->s) || !n->c || n->c->op != N_LT || n->c->v || n->c->a->op != N_VAR || !(turn = n->c->a->s) || turn->glob || turn->taken || turn->ix != 1 || !same_value(n->c->b)) return;
-	look_in(n); if (knots || inside || size_ > 200) return;
+	look_in(n); if (knots || inside || size_ > (long_ ? 28 : 200)) return;
 	body = n->a; while (body && !body->next && body->op == S_BLOCK) body = body->a; if (!body) return;
 	step = n->b; if (!step) { if (leaves & 2) return; for (step = body; step->next; step = step->next) ; if (step == body) return; } else if (step->next) return;
 	if (step->op != S_EXPR || step->a->op != N_ASSIGN || step->a->a->op != N_VAR || step->a->a->s != turn || step->a->b->op != N_ADD || step->a->b->a->op != N_VAR || step->a->b->a->s != turn || !same_value(step->a->b->b)) return;
@@ -162,6 +162,7 @@ static void quick(node **q, node *n, node *prev)
 	body = copies(body); if (!n->b) { for (tail = &body; (*tail)->next; tail = &(*tail)->next) ; *tail = NULL; }
 	nsure = nptr = 0; for (r = body; r; r = r->next) each(r, drop_checks); if (!nsure && size_ > 60) return;
 	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 300 ? rounds : by ? size_ <= 64 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
+	if (long_ && times > 2) times = 2;	/* a long program needs the memory for itself */
 	/* small numbers only, so that nothing wraps round on the way */
 	if (known_ ? from > 1 << 20 : !between(start_, 0, (1 << 20) - 1)) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (!between(limit, 0, 1 << 20)) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
 	if (!by) ask = both(ask, binary(N_LT, binary(N_ADD, cast(twin(step->a->b->b), &t_uint), number(-1, &t_uint)), number(1 << 20, &t_uint)));
