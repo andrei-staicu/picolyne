@@ -743,7 +743,7 @@ int cc_main(int c, char **v)
 	if (!go && pico && !out) return usage();
 	data_room(4, 4); w(0, 0);	/* address 0 is never meant */
 	for (int k = 0; k < n; k++) { l = strlen(in[k]); file_ = in[k]; line_ = 1; if (l > 5 && !strcmp(in[k] + l - 5, ".lyne")) pico_file(in[k]); else if (pico) pico_file(in[k]); else c_file(in[k]); }
-	if (go && !out) { u32 p = sys(NR_getpid), k = 5; memcpy(tmp + k, "run", 3); k += 3; do tmp[k++] = '0' + p % 10; while (p /= 10); tmp[k] = 0; output(tmp, stack); {	/* the file is gone before the program begins, and so is the compiler */
+	if (go && !out) { u32 p = sys(NR_getpid), k = 5; memcpy(tmp + k, "run", 3); k += 3; do tmp[k++] = '0' + p % 10; while (p /= 10); tmp[k] = 0; sys(NR_unlink, tmp); if ((int)(p = sys(NR_open, tmp, 0301, 0700)) < 0) return fail(tmp, p); sys(NR_close, p);	/* a new one: somebody else may have put his there */ output(tmp, stack); {	/* the file is gone before the program begins, and so is the compiler */
 		char **q = v + i - 1, *n = "/proc/self/fd/\0\0\0"; long r, fd = sys(NR_open, tmp, 0, 0); char p[24]; memcpy(p, n, 17); q[0] = (char *)in[0]; k = 14; if (fd > 9) p[k++] = '0' + fd / 10; p[k++] = '0' + fd % 10; p[k] = 0;
 		sys(NR_unlink, tmp); r = sys(NR_execve, p, q, environ); return fail(in[0], r); } }
 	output(out ? out : "a.out", stack); return 0;
