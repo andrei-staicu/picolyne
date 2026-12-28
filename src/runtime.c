@@ -177,14 +177,16 @@ char *pl_read(const char *f) { int fd = open(f, 0, 0), r; u32 n = 0, k = 1024; s
 static void put_(const char *f, const char *s, int how) { int fd = open(f, 01 | 0100 | how, 0644), n = pl_len(s); if (fd < 0 || write(fd, T0(s), n) != n) stop_(0, "cannot write %.60s", f); if (fd >= 0) close(fd); }
 void pl_write(const char *f, const char *s) { put_(f, s, 01000); } void pl_append(const char *f, const char *s) { put_(f, s, 02000); } int pl_exists(const char *f) { u32 k[26]; int e = E, r = SYS(195, f, k, 0); E = e; return r == 0; }
 int pl_run(const char *c) { int r = system(c); return r < 0 ? r : r >> 8 & 255; }
-char *pl_output(const char *c) { char *p, t[24]; u32 n; snprintf32(t, 24, "/tmp/.pl%d", getpid()); p = pl_cat("{ ", c); p = pl_cat(p, "\n} >"); pl_run(pl_cat(p, t)); p = pl_read(t); unlink(t); n = strlen(p); if (n && p[n - 1] == '\n') p[n - 1] = 0; return p; }
+/* a file in /tmp that is new and ours: another user may have put one, or a link, where its name can be guessed */
+static void ours(const char *t) { int fd; unlink(t); fd = open(t, 01 | 0100 | 0200, 0600); if (fd < 0) stop_(0, "cannot write %.60s", t); else close(fd); }
+char *pl_output(const char *c) { char *p, t[24]; u32 n; snprintf32(t, 24, "/tmp/.pl%d", getpid()); ours(t); p = pl_cat("{ ", c); p = pl_cat(p, "\n} >"); pl_run(pl_cat(p, t)); p = pl_read(t); unlink(t); n = strlen(p); if (n && p[n - 1] == '\n') p[n - 1] = 0; return p; }
 static char *quote(const char *t) { return pl_cat(pl_cat("'", pl_replace(t, "'", "'\\''")), "'"); }
-static char *sent(const char *c, int *st) { char *p, t[24]; snprintf32(t, 24, "/tmp/.pl%d", getpid()); *st = pl_run(pl_cat(pl_cat(c, " >"), t)); p = pl_read(t); unlink(t); return p; }
+static char *sent(const char *c, int *st) { char *p, t[24]; snprintf32(t, 24, "/tmp/.pl%d", getpid()); ours(t); *st = pl_run(pl_cat(pl_cat(c, " >"), t)); p = pl_read(t); unlink(t); return p; }
 static char *curl(const char *u, const char *body)	/* what is wanted stands before the address: our curl reads no options after it; @ at the beginning would be the name of a file */
 { char *c = "curl -sfL "; if (pl_len(body)) c = *body == '@' ? pl_cat(pl_cat("printf %s ", quote(body)), " | curl -sfL -d @- ") : pl_cat(pl_cat("curl -sfL -d ", quote(body)), " "); return pl_cat(c, quote(u)); }
 /* in the background, one after the other; the answer is in a file that gets its name when it is complete */
 static char *slot(void) { return pl_fmt("/tmp/.pf%d", getpid()); }
-static void onward(void) { if (S->busy || !S->queue || !S->queue->n) return; pl_run(((char **)S->queue->p)[0]); pl_del(S->queue, 0, 0); S->busy = 1; }
+static void onward(void) { if (S->busy || !S->queue || !S->queue->n) return; unlink(slot()); ours(pl_cat(slot(), "t")); pl_run(((char **)S->queue->p)[0]); pl_del(S->queue, 0, 0); S->busy = 1; }
 void pl_ask(const char *u, const char *body) { char *f = slot(), *c = pl_cat("{ ", curl(u, body)); if (!S->queue) S->queue = list_(4 << 8 | L_TEXT, 1); pl_addt(S->queue, pl_fmt("%s > %st || : > %st; mv %st %s; } &", c, f, f, f, f)); onward(); }
 int pl_answer(void) { return S->busy && pl_exists(slot()); }
 char *pl_fetched(void) { char *p; if (!S->busy) return room_(0); while (!pl_exists(slot())) usleep(20000); p = pl_read(slot()); unlink(slot()); S->busy = 0; onward(); return p; }
