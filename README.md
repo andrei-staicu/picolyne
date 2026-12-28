@@ -332,3 +332,6 @@ Tests, on a computer with `qemu-arm` (see `test/pc.sh` in PicoLinux for the fold
 
 ## Author
 PicoLyne is created by [Andrei-Alexandru Staicu](https://github.com/andrei-staicu), as the language of PicoLinux.
+
+## License
+PicoLyne is free software under the [GNU General Public License, version 2](LICENSE). The programs that you write in it are yours: what the compiler puts into them of its own sets no condition on how you share them.
