@@ -57,40 +57,40 @@ When something is wrong, the compiler shows the place and what was probably mean
 - **It is Linux around it.** Several programs run at once, a broken one dies alone, and `run("wifi")` or `fetch("https://..")` are one line.
 
 ### Compared with MicroPython
-The same text (`test/speed.lyne`, ten small jobs) on the same simulated board at 150 MHz, in microseconds:
+The same text (`test/speed.lyne`, ten small jobs), both in the same simulator at 150 MHz, in microseconds. The last column is PicoLyne on a real Pico 2 W, the best of three runs:
 
-| | PicoLyne | MicroPython 1.29 | with `@micropython.native` | PicoLyne is faster than MicroPython by |
-|---|---|---|---|---|
-| Mandelbrot set, fractions | 3 309 | 788 017 | 709 025 | 238 x |
-| `fib(18)`, 8361 calls | 577 | 51 862 | 35 569 | 90 x |
-| primes below 8192 | 1 583 | 97 757 | 49 264 | 62 x |
-| bubble sort of 150 numbers | 1 489 | 150 406 | 96 127 | 101 x |
-| 2000 fractions into a list, their average | 1 060 | 30 984 | 25 735 | 29 x |
-| matrix 12 x 12, lists in lists | 492 | 13 279 | 9 008 | 27 x |
-| dictionary with 1000 numbers, 3000 searches | 4 057 | 217 848 | 211 234 | 54 x |
-| a text grows by 500 pieces | 3 736 | 131 354 | 118 388 | 35 x |
-| `sort()` of 1000 numbers | 1 632 | 8 730 | 7 536 | 5 x |
-| counting words: split and dictionary | 2 003 | 7 502 | 7 047 | 4 x |
+| | PicoLyne | MicroPython 1.29 | with `@micropython.native` | PicoLyne is faster than MicroPython by | PicoLyne on the real board |
+|---|---|---|---|---|---|
+| Mandelbrot set, fractions | 3 309 | 788 017 | 709 025 | 238 x | 3 369 |
+| `fib(18)`, 8361 calls | 577 | 51 862 | 35 569 | 90 x | 614 |
+| primes below 8192 | 1 583 | 97 757 | 49 264 | 62 x | 2 385 |
+| bubble sort of 150 numbers | 1 489 | 150 406 | 96 127 | 101 x | 1 620 |
+| 2000 fractions into a list, their average | 1 060 | 30 984 | 25 735 | 29 x | 1 944 |
+| matrix 12 x 12, lists in lists | 492 | 13 279 | 9 008 | 27 x | 626 |
+| dictionary with 1000 numbers, 3000 searches | 4 057 | 217 848 | 211 234 | 54 x | 6 202 |
+| a text grows by 500 pieces | 3 736 | 131 354 | 118 388 | 35 x | 5 099 |
+| `sort()` of 1000 numbers | 1 632 | 8 730 | 7 536 | 5 x | 2 789 |
+| counting words: split and dictionary | 2 003 | 7 502 | 7 047 | 4 x | 2 732 |
 
-How this was measured, so that you can judge it: both were run in the emulator rp2350js, not on a real chip, and the emulator does not count the waiting time for the flash. MicroPython 1.29.0 was built from its sources for `RPI_PICO2` with its normal settings, `test/speed.sh` types the program into it. PicoLyne's whole numbers have 32 bits and wrap around, MicroPython's grow; its fractions are 32 bits in both. `@micropython.viper` can be faster than `native` for whole numbers, but the program has to be written for it with types. MicroPython runs on many boards, has classes, exceptions of many kinds and a big library: if you need those, use it.
+How this was measured, so that you can judge it: MicroPython has not been measured on the real board yet, so the factor compares the two in the simulator (rp2350js), which does not count the waiting time for the flash. On a real board PicoLyne's jobs take between the same time and 1.8 times as long as in the simulator. MicroPython 1.29.0 was built from its sources for `RPI_PICO2` with its normal settings, `test/speed.sh` types the program into it. PicoLyne's whole numbers have 32 bits and wrap around, MicroPython's grow; its fractions are 32 bits in both. `@micropython.viper` can be faster than `native` for whole numbers, but the program has to be written for it with types. MicroPython runs on many boards, has classes, exceptions of many kinds and a big library: if you need those, use it.
 
-Against C, the same eleven jobs written the way one writes them in each language (`test/versus.lyne`, `test/c/versus.c` in PicoLinux, run with `test/versus.sh`), best of three runs in microseconds:
+Against C, the same eleven jobs written the way one writes them in each language (`test/versus.lyne`, `test/c/versus.c` in PicoLinux, run with `test/versus.sh`), best of three runs on a real Pico 2 W, in microseconds:
 
 | | PicoLyne | gcc -O2 | gcc -O3 | PicoLyne needs, of the time of -O2 |
 |---|---|---|---|---|
-| Mandelbrot set, 48 x 24 | 3 310 | 3 513 | 3 513 | 0.94 |
-| `fib(18)` | 584 | 652 | 652 | 0.90 |
-| primes below 8192 | 1 180 | 1 263 | 1 264 | 0.93 |
-| sum of 2000 fractions | 78 | 88 | 87 | 0.89 |
-| CRC-16 of 256 numbers | 97 | 100 | 70 | 0.97 |
-| greatest common divisor, 59 x 59 pairs | 972 | 980 | 979 | 0.99 |
-| mean of neighbours in a list of 2000 | 181 | 181 | 141 | 1.00 |
-| Collatz, all numbers below 1000 | 3 516 | 3 236 | 3 105 | 1.09 |
-| bubble sort of 150 numbers | 1 389 | 1 240 | 1 241 | 1.12 |
-| matrix 16 x 16 in flat lists | 275 | 237 | 143 | 1.16 |
-| product of two lists of 2000 fractions | 102 | 87 | 88 | 1.17 |
+| matrix 16 x 16 in flat lists | 262 | 292 | 139 | 0.90 |
+| CRC-16 of 256 numbers | 103 | 114 | 85 | 0.90 |
+| `fib(18)` | 611 | 674 | 674 | 0.91 |
+| primes below 8192 | 1 325 | 1 418 | 1 424 | 0.93 |
+| Mandelbrot set, 48 x 24 | 3 334 | 3 549 | 3 550 | 0.94 |
+| greatest common divisor, 59 x 59 pairs | 979 | 987 | 985 | 0.99 |
+| mean of neighbours in a list of 2000 | 199 | 192 | 177 | 1.04 |
+| bubble sort of 150 numbers | 1 418 | 1 310 | 1 302 | 1.08 |
+| Collatz, all numbers below 1000 | 3 536 | 3 260 | 3 126 | 1.08 |
+| sum of 2000 fractions | 142 | 102 | 105 | 1.39 |
+| product of two lists of 2000 fractions | 157 | 108 | 110 | 1.45 |
 
-PicoLyne wins six of them against `gcc -O2`, one is even, and it loses four: Collatz, bubble sort, the matrix and the product of two lists. `gcc -O3` is faster than PicoLyne in six of the eleven, by up to a half. The two jobs with fractions in lists took 63 and 80 in an earlier measurement, for a reason that has not been found. PicoLyne checks every index and every division on top, C does not. These numbers come from the simulated board, too: its clock model was set after measurements on a real RP2350A, but the waiting time for the flash is not in it, and nothing here was measured on a real board yet.
+PicoLyne wins six of them against `gcc -O2` and loses five; the two jobs that add up fractions from a list are the weak place, 40 to 45 % slower. `gcc -O3` is faster than PicoLyne in seven of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not.
 
 ### What it does not try to be
 Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. `4 / 2` prints `2`, and texts inside of a printed list have double quotes.
@@ -265,7 +265,7 @@ The serial port has no memory of its own beyond 32 characters: at 9600 baud a lo
 | `reply "text"` | answers a request; what begins with `<` is a page, with `{` or `[` JSON |
 | `path()`, `query("name")` | what was asked for: `/set?name=5`, also from a form |
 
-The pages are at `http://pico.local`, one request at a time, about half a second for each on the simulated board. PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages, unless `web password` has set a password for them; an address that only has to be opened to switch something can also be opened by a link in somebody else's page.
+The pages are at `http://pico.local`, one request at a time, about half a second for each (in the simulator). PicoLinux's own web server passes them on: for each `when request` there is a small file in `/root/www`, which stays there and says that the program is not running when it is not. The names `/board /status /led /pin /img /scope /tone /moon` belong to the board. Everybody on the network can open the pages, unless `web password` has set a password for them; an address that only has to be opened to switch something can also be opened by a link in somebody else's page.
 
 ### Servers and callers
 A chat for everybody on the network, `nc pico.local 7000`:
@@ -311,7 +311,7 @@ What programs have in common (`src/runtime.c` for texts, lists, pins and events)
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 130 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits on the simulated board. From 5000 characters on only small loops are made twice, from 12 000 on only the smallest, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 130 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits. From 5000 characters on only small loops are made twice, from 12 000 on only the smallest, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.
