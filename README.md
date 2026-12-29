@@ -96,6 +96,27 @@ Against C, the same eleven jobs written the way one writes them in each language
 
 PicoLyne wins six of them against `gcc -O2` and loses five; the two jobs that add up fractions from a list are the weak place, 40 to 45 % slower. `gcc -O3` is faster than PicoLyne in seven of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not.
 
+The same eleven jobs in MicroPython 1.29 (`test/versus-mp.sh`), in the simulator, which does not count the waiting time for the flash and so favours it; PicoLyne on the real board, in microseconds:
+
+| | PicoLyne | MicroPython | with `@micropython.native` | PicoLyne is faster than MicroPython by |
+|---|---|---|---|---|
+| matrix 16 x 16 in flat lists | 262 | 31 700 | 20 528 | 121 x |
+| CRC-16 of 256 numbers | 103 | 9 177 | 4 617 | 89 x |
+| `fib(18)` | 611 | 51 862 | 35 570 | 85 x |
+| primes below 8192 | 1 325 | 88 855 | 46 943 | 67 x |
+| Mandelbrot set, 48 x 24 | 3 334 | 892 261 | 808 412 | 268 x |
+| greatest common divisor, 59 x 59 pairs | 979 | 35 918 | 14 504 | 37 x |
+| mean of neighbours in a list of 2000 | 199 | 39 099 | 48 234 | 196 x |
+| bubble sort of 150 numbers | 1 418 | 149 995 | 95 813 | 106 x |
+| Collatz, all numbers below 1000 | 3 536 | 303 758 | 166 794 | 86 x |
+| sum of 2000 fractions | 142 | 15 454 | 13 822 | 109 x |
+| product of two lists of 2000 fractions | 157 | 20 597 | 16 992 | 131 x |
+
+Between 37 and 268 times, and between 15 and 242 times with `native`.
+
+### What comes next
+More speed. The plan for the next versions begins with the weak place, fractions from a list, and goes on with the other jobs where C is still ahead.
+
 ### What it does not try to be
 Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. Fractions have about seven digits, of which `print` shows six, and texts inside of a printed list have double quotes.
 
