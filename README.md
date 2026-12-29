@@ -93,7 +93,7 @@ Against C, the same eleven jobs written the way one writes them in each language
 PicoLyne wins six of them against `gcc -O2` and loses five; the two jobs that add up fractions from a list are the weak place, 40 to 45 % slower. `gcc -O3` is faster than PicoLyne in seven of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not.
 
 ### What it does not try to be
-Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. `4 / 2` prints `2`, and texts inside of a printed list have double quotes.
+Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. Fractions have about seven digits, of which `print` shows six, and texts inside of a printed list have double quotes.
 
 # The language
 ## Values

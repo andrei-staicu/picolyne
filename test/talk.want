@@ -16,7 +16,7 @@ error: there is no 'cuont'
 error: no element 7 in a list of 3
 13
 {"a": 1, "b": 2}
-[1, 9, 3, 0.5]
+[1.0, 9.0, 3.0, 0.5]
 big
 16
 ABCDEF
@@ -52,7 +52,7 @@ error: only texts, lists and dictionaries have elements
 error: len needs a text, a list or a dictionary, not a number with a fraction
     len(x)
         ^
-[1, 9, 3, 0.5]
+[1.0, 9.0, 3.0, 0.5]
 error: oops
 error: something is missing at the end of this line
     1 +

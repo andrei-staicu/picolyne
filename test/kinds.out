@@ -1,17 +1,17 @@
-Room(name=nobody+, size=1, warm=false, seen=[1], tags={})
+Room(name=nobody+, size=1.0, warm=false, seen=[1.0], tags={})
 Room(name=HALL++, size=15.5, warm=false, seen=[12.5, 14.5, 15.5], tags={"hall": 12.5})
 nobody+ HALL++ 12.5 3 15.5
 nobody+ door ["door", "HALL++", "ATTIC", "cellar", "nobody"] 27.5
-[2, 31, 6, 14, 2] [2, 4, 2, 1, 1]
+[2.0, 31.0, 6.0, 14.0, 2.0] [2, 4, 2, 1, 1]
 ["door", "nobody", "ATTIC", "cellar", "HALL++"]
 ["nobody", "door", "cellar", "HALL++", "ATTIC"]
-ATTIC 6 4
+ATTIC 6.0 4
 HALL++ copy
-X [2]
-77 1 2 HALL++
+X [2.0]
+77.0 1.0 2 HALL++
 a nobody+ false
 b HALL++ false
 nobody
 37890
-new Room(name=new, size=0, warm=false, seen=[], tags={})
-   new|15.5|house[0].size=2
+new Room(name=new, size=0.0, warm=false, seen=[], tags={})
+   new|15.5|house[0].size=2.0

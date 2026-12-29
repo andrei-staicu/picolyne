@@ -7,17 +7,17 @@ a 97;b 98;c 99;
 1 2 4 5 
 again again again 
 1.5 1 2.57 3 3 2.5 -2
-43 5 true false 123 31
+43 5.0 true false 123 31
 [0, 0, 0, 0, 5, 0, 0, 0, 2]
    42|00042|3.14|ff|   ab|ab   |{x}
 ["adam", "mia", "zoe"] 1 zoe ["adam", "mia"]
 ["mia", "first"] ["a", "b", "", "c"] 2
-5 true false 1 2
+5 true false 1 2.0
 271 -6 5 25
 got text
 got 4
 got [1, 2]
-0 1.41421 3.14159 5
+0.0 1.41421 3.14159 5.0
 <line one><line two><line three>true false
 [3, 2, 1]
 true false

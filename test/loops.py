@@ -75,6 +75,7 @@ def same(x, y):
     if len(a) != len(b): return False
     for p, q in zip(a, b):
         if p != q:
+            if '.' in q and not any(c in p for c in '.enx'): return False	# 2 where Python says 2.0
             try:
                 if abs(float(p) - float(q)) > 1e-3 * max(1, abs(float(q))): return False
             except ValueError: return False
