@@ -1,6 +1,6 @@
 <p align="center"><img src="logo/logo.svg" width="260" alt="PicoLyne"></p>
 
-<p align="center"><b><a href="https://andrei-staicu.github.io/picolinux/#picolyne">Website</a></b> &nbsp;|&nbsp; <a href="https://andrei-staicu.github.io/picolinux/#install">Get it with PicoLinux</a></p>
+<p align="center"><b><a href="https://andrei-staicu.github.io/picolyne/">Website</a></b> &nbsp;|&nbsp; <a href="https://andrei-staicu.github.io/picolinux/#install">Get it with PicoLinux</a></p>
 
 # PicoLyne
 

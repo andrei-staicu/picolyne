@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>PicoLyne</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A small language for the Raspberry Pi Pico 2 W. It reads like Python and becomes machine code on the board itself.">
+<meta property="og:title" content="PicoLyne"><meta property="og:type" content="website">
+<meta property="og:description" content="Reads like Python, runs as machine code. Compiled on the board itself, a Raspberry Pi Pico 2 W.">
+<meta property="og:url" content="https://andrei-staicu.github.io/picolyne/">
+<meta property="og:image" content="https://andrei-staicu.github.io/picolyne/site/card.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Jersey;src:url(site/jersey.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Figtree;src:url(site/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+@font-face{font-family:Mono;src:url(site/mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+:root{color-scheme:light;--leaf:#0a7f52;--night:#06261a;--berry:#c4004f;--blush:#ffdbe7;--plum:#3a0d24;--mint:#7df0b3;--beak:#ffb12b}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:#fff;color:var(--plum);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Jersey,system-ui,sans-serif;font-weight:400;line-height:.95;margin:0;text-wrap:balance}h2{font-size:clamp(42px,5.6vw,66px)}h3{font-size:20px;line-height:1.3;margin:0}
+p{margin:0;max-width:62ch}a{color:inherit}img{display:block;max-width:100%;height:auto}code,pre{font-family:Mono,ui-monospace,monospace;font-size:.88em}
+.in{max-width:1180px;margin:auto;padding-inline:24px}section{padding-block:clamp(64px,9vw,112px)}
+pre{margin:0;background:var(--night);color:#fff;border-radius:10px;padding:clamp(18px,2.4vw,28px);overflow-x:auto;font-size:clamp(14px,1.35vw,16px);line-height:1.75}
+pre b{color:#ff8fb3;font-weight:600}pre i{color:#8fb8a5;font-style:normal}pre u{color:var(--mint);text-decoration:none}
+:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.hero{background:var(--leaf);color:#fff}
+nav{display:flex;align-items:center;gap:8px 28px;padding-block:20px;flex-wrap:wrap}nav a{text-decoration:none;font-weight:600;padding-block:10px}nav a:hover{text-decoration:underline;text-underline-offset:5px}
+nav .brand{display:flex;align-items:center;gap:12px;font:400 38px/1 Jersey;margin-right:auto}nav .brand img{width:58px}
+.lead{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px 56px;align-items:end;padding-block:clamp(24px,4vw,48px) 48px}
+h1{font-size:clamp(60px,8.2vw,108px);line-height:.88}.lead p{font-size:20px;line-height:1.5}
+.get{display:flex;flex-wrap:wrap;gap:14px;margin-top:26px}
+.btn{display:inline-flex;align-items:center;min-height:58px;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:700;font-size:18px;background:#fff;color:#06603d;box-shadow:0 5px 0 var(--night);transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translateY(2px);box-shadow:0 3px 0 var(--night)}.btn:active{transform:translateY(5px);box-shadow:none}.btn.two{background:var(--night);color:#fff;box-shadow:0 5px 0 #02120b}
+.demo{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);background:var(--night);border-radius:16px 16px 0 0;overflow:hidden}
+.demo pre{border-radius:0;font-size:clamp(14px,1.6vw,19px);padding:clamp(20px,3.4vw,44px)}
+.play{background:var(--blush);color:var(--plum);padding:clamp(18px,2.6vw,32px);display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.board{position:relative;max-width:470px;margin:auto;width:100%}.board img{width:100%}
+#led{position:absolute;left:72.6%;top:12.6%;width:4.6%;aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%);background:#8dff5a;box-shadow:0 0 10px 5px #6dff3a,0 0 34px 16px rgba(80,255,60,.65);opacity:0}#led.on{opacity:1}
+#boot{position:absolute;left:66.2%;top:21%;width:15%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid var(--berry);border-radius:50%;background:transparent;cursor:pointer;padding:0}#boot:hover{background:rgba(196,0,79,.18)}#boot:active{background:rgba(196,0,79,.4)}
+.say{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.say button{min-height:48px;border:0;border-radius:6px;padding:0 20px;background:var(--berry);color:#fff;font:700 17px Figtree;cursor:pointer}.say output{font-family:Mono,monospace;font-size:15px}
+.play small{font-size:14px;line-height:1.45}
+@media(max-width:820px){.lead,.demo{grid-template-columns:minmax(0,1fr)}nav .brand{width:100%}}
+</style>
+<header class="hero"><div class="in">
+<nav><a class="brand" href="#"><img src="site/logo.svg" alt="">PicoLyne</a><a href="#events">Language</a><a href="#speed">Speed</a><a href="https://github.com/andrei-staicu/picolyne#the-language">Manual</a><a href="https://github.com/andrei-staicu/picolyne">Code</a></nav>
+<div class="lead"><h1>Reads like Python, runs as machine code</h1><div><p>A small language made for one board, the Raspberry Pi Pico 2 W. The compiler runs on the board and needs a few hundredths of a second.</p>
+<div class="get"><a class="btn" href="https://andrei-staicu.github.io/picolinux/#install">Get it with PicoLinux</a><a class="btn two" href="https://github.com/andrei-staicu/picolyne#the-first-five-minutes">The first five minutes</a></div></div></div>
+<div class="demo"><pre><code><i># blink.lyne</i>
+speed = <u>500</u>
+
+<b>every</b> speed <b>ms</b>:
+    led toggle
+
+<b>when</b> button:
+    speed = speed // <u>2</u> <b>if</b> speed &gt; <u>50</u> <b>else</b> <u>500</u>
+    print <u>"now every {speed} ms"</u></code></pre>
+<div class="play"><div class="board"><img src="site/board.png" width="536" height="363" alt="A Raspberry Pi Pico 2 W with its light and its BOOTSEL button"><i id="led"></i><button id="boot" aria-label="Press the button of the board"></button></div>
+<div class="say"><button id="press">Press the button</button><output id="out">every 500 ms</output></div><small>An imitation in your browser of what this program does on the board.</small></div></div>
+</div></header>
+
+<style>
+.beta{background:var(--beak);padding-block:20px}.beta p{max-width:none}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:48px}.three p{margin:8px 0 18px}.three>div{display:flex;flex-direction:column}.three pre{margin-top:auto;flex:none;min-height:172px}
+@media(max-width:900px){.three{grid-template-columns:minmax(0,1fr)}.three pre{min-height:0}}
+</style>
+<div class="beta"><div class="in"><p><b>Public beta, version 1.13.0.</b> Tried on one real board so far. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
+<section id="events"><div class="in"><h2>Say when, and it happens</h2><p style="margin-top:18px">No timers to set up, no interrupts, no loop with sleep. All of these can stand in one program and work at the same time.</p>
+<div class="three"><div><h3>Every so often</h3><p>Seconds, milliseconds, minutes or hours.</p><pre><code><b>every</b> <u>1</u> <b>min</b>:
+    <b>if</b> temp() &gt; <u>40</u>:
+        print <u>"warm: {temp():.1f}"</u></code></pre></div>
+<div><h3>When a pin changes</h3><p>The chip remembers the edge, so none is missed.</p><pre><code>last = <u>0</u>
+<b>when</b> <b>pin</b> <u>14</u> <b>falls</b>:
+    <b>if</b> millis() - last &gt; <u>50</u>:
+        print <u>"pressed"</u>
+    last = millis()</code></pre></div>
+<div><h3>When a page is opened</h3><p>The program answers at <code>http://pico.local</code>.</p><pre><code><b>when request</b> <u>"/"</u>:
+    reply <u>"{temp():.1f} C"</u>
+<b>when request</b> <u>"/on"</u>:
+    <b>led on</b>
+    reply <u>"it is on"</u></code></pre></div></div></div></section>
+
+<style>
+.speed{background:var(--blush)}.speed .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 64px;align-items:end;margin-bottom:44px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 20px;align-items:center;padding-block:7px}.bar .t{position:relative;height:30px;background:linear-gradient(90deg,transparent calc(66.67% - 1px),var(--plum) calc(66.67% - 1px) calc(66.67% + 1px),transparent calc(66.67% + 1px))}
+.bar .t i{display:flex;align-items:center;justify-content:flex-end;height:100%;width:calc(var(--v)/1.5*100%);background:var(--leaf);border-radius:0 4px 4px 0;color:#fff;font:600 15px Figtree;padding-right:10px;opacity:1;position:relative}.bar.l .t i{background:var(--berry)}
+.note{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:22px;font-size:16px;max-width:none}.note span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:2px;margin-right:9px;vertical-align:-1px;background:var(--c)}
+@media(max-width:760px){.speed .top{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="speed" id="speed"><div class="in"><div class="top"><h2>Next to C, on the real board</h2><p>Eleven small jobs, the time PicoLyne needs compared with <code>gcc -O2</code>. Shorter is better, and the line marks the time of C. PicoLyne wins six and loses five. It also checks every index and every division, which C does not.</p></div>
+<div id="bars"></div><p class="note"><span style="--c:var(--leaf)">faster than C</span><span style="--c:var(--berry)">slower than C</span><a href="https://github.com/andrei-staicu/picolyne#compared-with-micropython">All numbers, with gcc -O3 and MicroPython</a></p></div></section>
+
+<style>
+.help .in,.see .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:36px 64px;align-items:center}.help p,.see p{margin-top:20px}
+.see{background:var(--plum);color:#fff}.see .in{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.see img{border-radius:10px}
+@media(max-width:820px){.help .in,.see .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="help"><div class="in"><div><h2>Mistakes are found before the start</h2><p>A misspelled name or a text where a number belongs is an error at once, not after an hour. The compiler shows the place and what you probably meant.</p></div>
+<pre><code>blink.lyne:5: <b>error:</b> there is no function 'tepm'.
+              Is it <u>'temp'</u>?
+    print tepm()
+          <b>^</b></code></pre></div></section>
+<section class="see"><div class="in"><img src="site/codelyne.png" width="1200" height="720" loading="lazy" alt="CodeLyne, an editor inside the terminal, with the program blink.lyne"><div><h2>An editor on the board, too</h2><p>CodeLyne is part of the PicoLinux desktop: colours, examples, a Run button and a plot of the numbers that a program prints.</p><p>Prefer your own? A program is a text file, and there is a <a href="https://github.com/andrei-staicu/picolyne/tree/main/editor">colouring for VS Code</a>.</p></div></div></section>
+
+<style>
+.not .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px 64px}.not ul{margin:0;padding:0;list-style:none}.not li{padding-block:14px;border-top:2px solid var(--plum)}
+.end{background:var(--leaf);color:#fff;text-align:center}.end img{width:clamp(150px,20vw,230px);margin:0 auto 22px}.end .get{justify-content:center;margin-top:34px}
+footer{background:var(--night);color:#d6f5e6;padding-block:40px;font-size:15px}footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between}footer p{max-width:66ch}footer nav{padding:0}footer nav a{padding-block:4px}
+@media(max-width:820px){.not .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="not"><div class="in"><h2>What it does not try to be</h2><ul><li>Not Python: much text runs in both, but there are no classes, tuples, sets or generators.</li><li>A variable keeps its kind, whole numbers have 32 bits, and fractions about seven digits.</li><li>For one board and one system: it lives inside PicoLinux on the Pico 2 W.</li><li>Sensors and motors have libraries, but have not been tried on real hardware yet.</li></ul></div></section>
+<section class="end"><div class="in"><img src="site/logo.svg" alt=""><h2>Type picolyne and start</h2><div class="get"><a class="btn" href="https://andrei-staicu.github.io/picolinux/#install">Get it with PicoLinux</a><a class="btn two" href="https://github.com/andrei-staicu/picolyne">Read the code</a></div></div></section>
+<footer><div class="in"><p>PicoLyne is created by <a href="https://github.com/andrei-staicu">Andrei-Alexandru Staicu</a>, as the language of <a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a>. Free software, GPL-2.0; your own programs are yours. Photo of the board: Raspberry Pi Ltd, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, margins cut off. Not made or endorsed by Raspberry Pi Ltd.</p><nav><a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a><a href="https://github.com/andrei-staicu/picolyne/issues">Report a problem</a></nav></div></footer>
+
+<script>{
+const $=i=>document.getElementById(i),R=[['Matrix 16 x 16',.90],['CRC-16 of 256 numbers',.90],['fib(18)',.91],['Primes below 8192',.93],['Mandelbrot set',.94],['Greatest common divisor',.99],['Mean of neighbours',1.04],['Bubble sort',1.08],['Collatz numbers',1.08],['Sum of 2000 fractions',1.39],['Product of two lists',1.45]];
+$('bars').innerHTML=R.map(([n,v])=>`<div class="bar${v>1?' l':''}"><span>${n}</span><div class="t"><i style="--v:${v}">${Math.abs(Math.round((v-1)*100))}% ${v>1?'slower':'faster'}</i></div></div>`).join('');
+let s=500,t;const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const run=()=>{clearInterval(t);if(still){$('led').classList.add('on');return}t=setInterval(()=>$('led').classList.toggle('on'),Math.max(s,170))};
+const press=()=>{s=s>50?s>>1:500;$('out').textContent=`now every ${s} ms`;run()};
+$('boot').onclick=$('press').onclick=press;run();
+}</script></body></html>
