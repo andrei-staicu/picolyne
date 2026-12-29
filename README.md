@@ -1,5 +1,7 @@
 <p align="center"><img src="logo/logo.svg" width="260" alt="PicoLyne"></p>
 
+<p align="center"><b><a href="https://andrei-staicu.github.io/picolinux/#picolyne">Website</a></b> &nbsp;|&nbsp; <a href="https://andrei-staicu.github.io/picolinux/#install">Get it with PicoLinux</a></p>
+
 # PicoLyne
 
 A small language made for one board, the Raspberry Pi Pico 2 W with PicoLinux. It reads like Python. The compiler runs on the board and turns a program into native ARM code in a few hundredths of a second: there is no interpreter and no virtual machine, and nothing to install on a computer.
