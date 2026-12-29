@@ -93,13 +93,13 @@ speed = <u>500</u>
 
 <style>
 .mp .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 64px;align-items:end;margin-bottom:44px}
-.mp .bar .t{background:none}.mp .bar .t i{width:calc(var(--v)/268*100%);background:var(--plum);overflow:visible;white-space:nowrap;min-width:52px}
+.mp .bar .t{background:none}.mp .bar .t i{width:calc(var(--v)/271*100%);background:var(--plum);overflow:visible;white-space:nowrap;min-width:52px}
 .mp .fine{margin-top:22px;font-size:16px;max-width:78ch}.next{margin-top:52px;background:var(--leaf);color:#fff;border-radius:10px;padding:clamp(24px,3.4vw,40px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:16px 48px;align-items:center}.next h3{font:400 clamp(34px,3.8vw,46px)/.95 Jersey}
 @media(max-width:760px){.mp .top,.next{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="mp" id="micropython"><div class="in"><div class="top"><h2>37 to 268 times faster than MicroPython</h2><p>The same eleven jobs, written almost word for word the same. The number says how many times longer MicroPython 1.29 needs.</p></div>
-<div id="mbars"></div><p class="fine">PicoLyne ran on the real board. MicroPython ran in our simulator, which does not count its waits for the flash, so a real board would need as long or longer. With its own compiler, <code>@micropython.native</code>, MicroPython is 15 to 242 times slower. It runs on many boards and has classes and a big library: if you need those, use it.</p>
-<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. It starts with the weak place, adding up fractions from a list, where PicoLyne still needs 39 to 45% more time than C.</p></div></div></section>
+<section class="mp" id="micropython"><div class="in"><div class="top"><h2>37 to 271 times faster than MicroPython</h2><p>The same eleven jobs, written almost word for word the same. The number says how many times longer MicroPython 1.29 needs.</p></div>
+<div id="mbars"></div><p class="fine">Both ran on the same real board. With its own compiler, <code>@micropython.native</code>, MicroPython is 15 to 246 times slower. It runs on many boards and has classes and a big library: if you need those, use it.</p>
+<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. It starts with the weak place, adding up fractions from a list, where PicoLyne still needs 17 to 31% more time than C.</p></div></div></section>
 
 <style>
 .help .in,.see .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:36px 64px;align-items:center}.help p,.see p{margin-top:20px}
@@ -124,9 +124,9 @@ footer{background:var(--night);color:#d6f5e6;padding-block:40px;font-size:15px}f
 <footer><div class="in"><p>PicoLyne is created by <a href="https://github.com/andrei-staicu">Andrei-Alexandru Staicu</a>, as the language of <a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a>. Free software, GPL-2.0; your own programs are yours. Photo of the board: Raspberry Pi Ltd, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, margins cut off. Not made or endorsed by Raspberry Pi Ltd.</p><nav><a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a><a href="https://github.com/andrei-staicu/picolyne/issues">Report a problem</a></nav></div></footer>
 
 <script>{
-const $=i=>document.getElementById(i),R=[['Matrix 16 x 16',.90],['CRC-16 of 256 numbers',.90],['fib(18)',.91],['Primes below 8192',.93],['Mandelbrot set',.94],['Greatest common divisor',.99],['Mean of neighbours',1.04],['Bubble sort',1.08],['Collatz numbers',1.08],['Sum of 2000 fractions',1.39],['Product of two lists',1.45]];
+const $=i=>document.getElementById(i),R=[['fib(18)',0.90],['Primes below 8192',0.94],['Mandelbrot set',0.94],['Matrix 16 x 16',0.94],['CRC-16 of 256 numbers',0.97],['Greatest common divisor',0.99],['Mean of neighbours',1.01],['Collatz numbers',1.09],['Bubble sort',1.09],['Sum of 2000 fractions',1.17],['Product of two lists',1.31]];
 $('bars').innerHTML=R.map(([n,v])=>`<div class="bar${v>1?' l':''}"><span>${n}</span><div class="t"><i style="--v:${v}">${Math.abs(Math.round((v-1)*100))}% ${v>1?'slower':'faster'}</i></div></div>`).join('');
-const M=[["Mandelbrot set", 268], ["Mean of neighbours", 196], ["Product of two lists", 131], ["Matrix 16 x 16", 121], ["Sum of 2000 fractions", 109], ["Bubble sort", 106], ["CRC-16 of 256 numbers", 89], ["Collatz numbers", 86], ["fib(18)", 85], ["Primes below 8192", 67], ["Greatest common divisor", 37]];
+const M=[["Mandelbrot set", 271], ["Mean of neighbours", 207], ["Sum of 2000 fractions", 144], ["Product of two lists", 141], ["Matrix 16 x 16", 117], ["Bubble sort", 108], ["fib(18)", 97], ["CRC-16 of 256 numbers", 87], ["Collatz numbers", 86], ["Primes below 8192", 68], ["Greatest common divisor", 37]];
 $('mbars').innerHTML=M.map(([n,v])=>`<div class="bar"><span>${n}</span><div class="t"><i style="--v:${v}">${v} x</i></div></div>`).join('');
 let s=500,t;const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const run=()=>{clearInterval(t);if(still){$('led').classList.add('on');return}t=setInterval(()=>$('led').classList.toggle('on'),Math.max(s,170))};
