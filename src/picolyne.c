@@ -628,7 +628,8 @@ static node *round_(void) { int k = looptries; node *n; looptries = tries; n = b
 static void line(node ***q);
 static void tofar(void) { oops(opened ? phrase("the lines that belong to '", opened, "' have to stand further to the right", NULL) : "the lines of this block have to stand further to the right", NULL); }
 static void block(node ***q) { if (x.tok != L_NL) { line(q); return; } next(); if (x.tok != L_IN) tofar(); next(); while (x.tok != L_OUT && x.tok != L_EOF) line(q); if (x.tok == L_OUT) next(); }
-static struct lex skip_block(void) { struct lex b = x; int d = 0; if (x.tok != L_NL) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); return b; } next(); if (x.tok != L_IN) tofar(); do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); return b; }
+static void shut(void) { if (x.tok == L_EOF && x.paren && x.br) { line_ = x.bline; fault(x.br, "this bracket is never closed", NULL); } }	/* or it would swallow the rest without a word */
+static struct lex skip_block(void) { struct lex b = x; int d = 0; if (x.tok != L_NL) { while (x.tok != L_NL && x.tok != L_EOF) next(); shut(); next(); return b; } next(); if (x.tok != L_IN) tofar(); do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); shut(); return b; }
 static void hardware(node ***q, node *p) { int how = word("on") ? 1 : word("off") ? 0 : word("toggle") ? 2 : word("pullup") ? 3 : word("pulldown") ? 4 : -1; node *v; if (how < 0) { if (!skip('=')) oops("on, off, toggle or = is missing here", NULL); v = yes(expr()); } else v = num1(how); emit(q, stm(p ? lib("pl_pin", &t_void, p, v, here(), NULL) : lib("pl_led", &t_void, v, NULL, NULL, NULL))); }
 static node *whom(int many)	/* a caller, or what connect() gave; many: all callers */
 {
