@@ -99,7 +99,7 @@ speed = <u>500</u>
 </style>
 <section class="mp" id="micropython"><div class="in"><div class="top"><h2>37 to 271 times faster than MicroPython</h2><p>The same eleven jobs, written almost word for word the same. The number says how many times longer MicroPython 1.29 needs.</p></div>
 <div id="mbars"></div><p class="fine">Both ran on the same real board. With its own compiler, <code>@micropython.native</code>, MicroPython is 15 to 246 times slower. It runs on many boards and has classes and a big library: if you need those, use it.</p>
-<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. The first weak place, adding up fractions from a list, went from up to 31% slower than C to faster in 1.13.3. Next are bubble sort and Collatz, where C is still 9 to 10% ahead.</p></div></div></section>
+<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. The first weak place, adding up fractions from a list, used to take up to 31% more time than C. Since 1.13.3 it takes less. Next are bubble sort and Collatz, where C is still 9 to 10% ahead.</p></div></div></section>
 
 <style>
 .help .in,.see .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:36px 64px;align-items:center}.help p,.see p{margin-top:20px}
