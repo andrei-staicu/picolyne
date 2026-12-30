@@ -65,7 +65,7 @@ speed = <u>500</u>
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:48px}.three p{margin:8px 0 18px}.three>div{display:flex;flex-direction:column}.three pre{margin-top:auto;flex:none;min-height:172px}
 @media(max-width:900px){.three{grid-template-columns:minmax(0,1fr)}.three pre{min-height:0}}
 </style>
-<div class="beta"><div class="in"><p><b>Public beta, version 1.13.3.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
+<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.13.3</span>.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
 <section id="events"><div class="in"><h2>Say when, and it happens</h2><p style="margin-top:18px">No timers to set up, no interrupts, no loop with sleep. All of these can stand in one program and work at the same time.</p>
 <div class="three"><div><h3>Every so often</h3><p>Seconds, milliseconds, minutes or hours.</p><pre><code><b>every</b> <u>1</u> <b>min</b>:
     <b>if</b> temp() &gt; <u>40</u>:
@@ -132,4 +132,9 @@ let s=500,t;const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const run=()=>{clearInterval(t);if(still){$('led').classList.add('on');return}t=setInterval(()=>$('led').classList.toggle('on'),Math.max(s,170))};
 const press=()=>{s=s>50?s>>1:500;$('out').textContent=`now every ${s} ms`;run()};
 $('boot').onclick=$('press').onclick=press;run();
-}</script></body></html>
+}</script><script>
+/* The version and the downloads follow the newest release by themselves; what is written in the page is for when GitHub does not answer. */
+fetch('https://api.github.com/repos/andrei-staicu/picolinux/releases?per_page=1').then(r=>r.json()).then(l=>{const t=l[0]&&l[0].tag_name;if(!/^v\d+(\.\d+)+$/.test(t))return;
+document.querySelectorAll('.ver').forEach(e=>e.textContent=t.slice(1));
+document.querySelectorAll('a[href*="/releases/download/"]').forEach(a=>a.href=a.href.replace(/download\/v[\d.]+/,'download/'+t))}).catch(()=>{});
+</script></body></html>
