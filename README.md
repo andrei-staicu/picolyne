@@ -78,27 +78,27 @@ The same text (`test/speed.lyne`, ten small jobs) on the same Pico 2 W at 150 MH
 
 How this was measured, so that you can judge it: MicroPython 1.29.0 was built from its sources for `RPI_PICO2` with its normal settings; only its file system was left out, so that the files of PicoLinux stayed on the board. PicoLyne's whole numbers have 32 bits and wrap around, MicroPython's grow; its fractions are 32 bits in both. `@micropython.viper` can be faster than `native` for whole numbers, but the program has to be written for it with types. MicroPython runs on many boards, has classes, exceptions of many kinds and a big library: if you need those, use it. `test/speed.sh` repeats the MicroPython part in the simulator, which does not count the waits for the flash; the board needs up to 14 % more time.
 
-Against C, the same eleven jobs written the way one writes them in each language (`test/versus.lyne`, `test/c/versus.c` in PicoLinux, run with `test/versus.sh`), best of ten runs on a real Pico 2 W with PicoLinux 1.13.0, in microseconds:
+Against C, the same eleven jobs written the way one writes them in each language (`test/versus.lyne`, `test/c/versus.c` in PicoLinux, run with `test/versus.sh`), best of thirty runs on a real Pico 2 W with PicoLinux 1.13.3, in microseconds; `gcc -O3` was measured with 1.13.0, best of ten:
 
 | | PicoLyne | gcc -O2 | gcc -O3 | PicoLyne needs, of the time of -O2 |
 |---|---|---|---|---|
-| `fib(18)` | 609 | 673 | 671 | 0.90 |
-| primes below 8192 | 1 325 | 1 416 | 1 419 | 0.94 |
-| Mandelbrot set, 48 x 24 | 3 337 | 3 545 | 3 539 | 0.94 |
-| matrix 16 x 16 in flat lists | 273 | 289 | 142 | 0.94 |
-| CRC-16 of 256 numbers | 107 | 110 | 80 | 0.97 |
-| greatest common divisor, 59 x 59 pairs | 976 | 985 | 986 | 0.99 |
-| mean of neighbours in a list of 2000 | 191 | 190 | 170 | 1.01 |
-| Collatz, all numbers below 1000 | 3 530 | 3 253 | 3 121 | 1.09 |
-| bubble sort of 150 numbers | 1 413 | 1 294 | 1 291 | 1.09 |
-| sum of 2000 fractions | 109 | 93 | 93 | 1.17 |
-| product of two lists of 2000 fractions | 148 | 113 | 116 | 1.31 |
+| sum of 2000 fractions | 74 | 87 | 93 | 0.85 |
+| `fib(18)` | 600 | 663 | 671 | 0.90 |
+| matrix 16 x 16 in flat lists | 258 | 283 | 142 | 0.91 |
+| primes below 8192 | 1 325 | 1 408 | 1 419 | 0.94 |
+| Mandelbrot set, 48 x 24 | 3 335 | 3 538 | 3 539 | 0.94 |
+| product of two lists of 2000 fractions | 101 | 104 | 116 | 0.97 |
+| greatest common divisor, 59 x 59 pairs | 970 | 979 | 986 | 0.99 |
+| mean of neighbours in a list of 2000 | 182 | 181 | 170 | 1.01 |
+| CRC-16 of 256 numbers | 101 | 99 | 80 | 1.02 |
+| Collatz, all numbers below 1000 | 3 529 | 3 244 | 3 121 | 1.09 |
+| bubble sort of 150 numbers | 1 415 | 1 289 | 1 291 | 1.10 |
 
-PicoLyne wins six of them against `gcc -O2` and loses five; the two jobs that add up fractions from a list are the weak place, 17 and 31 % slower. `gcc -O3` is faster than PicoLyne in seven of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not.
+PicoLyne wins seven of them against `gcc -O2` and loses four. `gcc -O3` is faster than PicoLyne in five of the eleven, by up to a half. PicoLyne checks every index and every division on top, C does not.
 
-Most of what is lost in those two jobs is the price of memory protection: the first look at a list costs about 27 microseconds, until the kernel has allowed the program its memory. In a test version of the system without protection they need 77 and 104 microseconds, less than the C programs, whose data lies in one piece. The other nine take the same time with and without it, within 4 %.
+Up to 1.13.1 the two jobs that add up fractions from a list were the weak place, 17 and 31 % slower than C. That was the price of memory protection: the first look at a list cost more than 20 microseconds, until the kernel had allowed the program its memory. Since 1.13.3 it costs 2. In the middle of thirty runs, on the same board on the same day, the sum went from 138 to 89 microseconds and the product from 154 to 116. The other side of it: a short job right after a line of output takes some 10 microseconds more than before, in C too.
 
-The same eleven jobs in MicroPython 1.29, on the same board, in microseconds, the best of five runs:
+The same eleven jobs in MicroPython 1.29, on the same board, in microseconds, the best of five runs, beside PicoLyne in 1.13.0:
 
 | | PicoLyne | MicroPython | with `@micropython.native` | PicoLyne is faster than MicroPython by |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ The same eleven jobs in MicroPython 1.29, on the same board, in microseconds, th
 Between 37 and 271 times, and between 15 and 246 times with `native`. (`test/versus-mp.sh` does it in the simulator.)
 
 ### What comes next
-More speed. The plan for the next versions begins with the weak place, fractions from a list, and goes on with the other jobs where C is still ahead.
+More speed. The weak place of the first versions, fractions from a list, is done; next are the jobs where C is still ahead: bubble sort and Collatz.
 
 ### What it does not try to be
 Compatible with Python. Much text runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, tuples, sets or generators, a variable keeps its kind, and whole numbers have 32 bits. Fractions have about seven digits, of which `print` shows six, and texts inside of a printed list have double quotes.

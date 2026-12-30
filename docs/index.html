@@ -65,7 +65,7 @@ speed = <u>500</u>
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:48px}.three p{margin:8px 0 18px}.three>div{display:flex;flex-direction:column}.three pre{margin-top:auto;flex:none;min-height:172px}
 @media(max-width:900px){.three{grid-template-columns:minmax(0,1fr)}.three pre{min-height:0}}
 </style>
-<div class="beta"><div class="in"><p><b>Public beta, version 1.13.1.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
+<div class="beta"><div class="in"><p><b>Public beta, version 1.13.3.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
 <section id="events"><div class="in"><h2>Say when, and it happens</h2><p style="margin-top:18px">No timers to set up, no interrupts, no loop with sleep. All of these can stand in one program and work at the same time.</p>
 <div class="three"><div><h3>Every so often</h3><p>Seconds, milliseconds, minutes or hours.</p><pre><code><b>every</b> <u>1</u> <b>min</b>:
     <b>if</b> temp() &gt; <u>40</u>:
@@ -88,7 +88,7 @@ speed = <u>500</u>
 .note{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:22px;font-size:16px;max-width:none}.note span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:2px;margin-right:9px;vertical-align:-1px;background:var(--c)}
 @media(max-width:760px){.speed .top{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="speed" id="speed"><div class="in"><div class="top"><h2>Next to C, on the real board</h2><p>Eleven small jobs, the time PicoLyne needs compared with <code>gcc -O2</code>. Shorter is better, and the line marks the time of C. PicoLyne wins six and loses five. It also checks every index and every division, which C does not.</p></div>
+<section class="speed" id="speed"><div class="in"><div class="top"><h2>Next to C, on the real board</h2><p>Eleven small jobs, the time PicoLyne needs compared with <code>gcc -O2</code>. Shorter is better, and the line marks the time of C. PicoLyne wins seven and loses four. It also checks every index and every division, which C does not.</p></div>
 <div id="bars"></div><p class="note"><span style="--c:var(--leaf)">faster than C</span><span style="--c:var(--berry)">slower than C</span><a href="https://github.com/andrei-staicu/picolyne#compared-with-micropython">All numbers, with gcc -O3</a></p></div></section>
 
 <style>
@@ -99,7 +99,7 @@ speed = <u>500</u>
 </style>
 <section class="mp" id="micropython"><div class="in"><div class="top"><h2>37 to 271 times faster than MicroPython</h2><p>The same eleven jobs, written almost word for word the same. The number says how many times longer MicroPython 1.29 needs.</p></div>
 <div id="mbars"></div><p class="fine">Both ran on the same real board. With its own compiler, <code>@micropython.native</code>, MicroPython is 15 to 246 times slower. It runs on many boards and has classes and a big library: if you need those, use it.</p>
-<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. It starts with the weak place, adding up fractions from a list, where PicoLyne still needs 17 to 31% more time than C.</p></div></div></section>
+<div class="next"><h3>And it is not finished</h3><p>Making PicoLyne faster is the plan for the next versions. The first weak place, adding up fractions from a list, went from up to 31% slower than C to faster in 1.13.3. Next are bubble sort and Collatz, where C is still 9 to 10% ahead.</p></div></div></section>
 
 <style>
 .help .in,.see .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:36px 64px;align-items:center}.help p,.see p{margin-top:20px}
@@ -124,7 +124,7 @@ footer{background:var(--night);color:#d6f5e6;padding-block:40px;font-size:15px}f
 <footer><div class="in"><p>PicoLyne is created by <a href="https://github.com/andrei-staicu">Andrei-Alexandru Staicu</a>, as the language of <a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a>. Free software, GPL-2.0; your own programs are yours. Photo of the board: Raspberry Pi Ltd, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, margins cut off. Not made or endorsed by Raspberry Pi Ltd.</p><nav><a href="https://andrei-staicu.github.io/picolinux/">PicoLinux</a><a href="https://github.com/andrei-staicu/picolyne/issues">Report a problem</a></nav></div></footer>
 
 <script>{
-const $=i=>document.getElementById(i),R=[['fib(18)',0.90],['Primes below 8192',0.94],['Mandelbrot set',0.94],['Matrix 16 x 16',0.94],['CRC-16 of 256 numbers',0.97],['Greatest common divisor',0.99],['Mean of neighbours',1.01],['Collatz numbers',1.09],['Bubble sort',1.09],['Sum of 2000 fractions',1.17],['Product of two lists',1.31]];
+const $=i=>document.getElementById(i),R=[['Sum of 2000 fractions',0.85],['fib(18)',0.90],['Matrix 16 x 16',0.91],['Primes below 8192',0.94],['Mandelbrot set',0.94],['Product of two lists',0.97],['Greatest common divisor',0.99],['Mean of neighbours',1.01],['CRC-16 of 256 numbers',1.02],['Collatz numbers',1.09],['Bubble sort',1.10]];
 $('bars').innerHTML=R.map(([n,v])=>`<div class="bar${v>1?' l':''}"><span>${n}</span><div class="t"><i style="--v:${v}">${Math.abs(Math.round((v-1)*100))}% ${v>1?'slower':'faster'}</i></div></div>`).join('');
 const M=[["Mandelbrot set", 271], ["Mean of neighbours", 207], ["Sum of 2000 fractions", 144], ["Product of two lists", 141], ["Matrix 16 x 16", 117], ["Bubble sort", 108], ["fib(18)", 97], ["CRC-16 of 256 numbers", 87], ["Collatz numbers", 86], ["Primes below 8192", 68], ["Greatest common divisor", 37]];
 $('mbars').innerHTML=M.map(([n,v])=>`<div class="bar"><span>${n}</span><div class="t"><i style="--v:${v}">${v} x</i></div></div>`).join('');
