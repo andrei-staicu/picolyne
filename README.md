@@ -6,7 +6,7 @@
 
 A small language made for one board, the Raspberry Pi Pico 2 W with PicoLinux. It reads like Python. The compiler runs on the board and turns a program into native ARM code in a few hundredths of a second: there is no interpreter and no virtual machine, and nothing to install on a computer.
 
-> **Public beta**, tried on one real board so far. PicoLyne is part of [PicoLinux](https://github.com/andrei-staicu/picolinux), comes in the same file and has the same version number. To get it, [install PicoLinux](https://github.com/andrei-staicu/picolinux#install-macos-linux-windows).
+> **Public beta**, running on real boards. PicoLyne is part of [PicoLinux](https://github.com/andrei-staicu/picolinux), comes in the same file and has the same version number. To get it, [install PicoLinux](https://github.com/andrei-staicu/picolinux#install-macos-linux-windows).
 
     # blink.lyne
     speed = 500
