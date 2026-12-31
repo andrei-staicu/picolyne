@@ -286,7 +286,8 @@ static int i2c1(u32 cmd) { u32 a = micros(); R(IB + 0x10) = cmd; while (!(R(IB +
 static void i2cto(int a) { if ((R(0x40028024) & 31) != 3) { route(4, 3, 0x5a); route(5, 3, 0x5a); } R(IB + 0x6c) = 0; R(IB) = 1 | 2 << 1 | 1 << 5 | 1 << 6 | 1 << 8; R(IB + 0x3c) = R(IB + 0x38) = 0; R(IB + 0x1c) = 600; R(IB + 0x20) = 900; R(IB + 0xa0) = 56; R(IB + 0x7c) = 46; R(IB + 4) = a & 127; R(IB + 0x6c) = 1; }
 struct list *pl_i2cr(int a, int reg, int n, int line) { struct list *l = pl_list(4 << 8 | L_INT, 0); int i, r; i2cto(a); r = i2c1(reg & 255); for (i = 0; i < n && r >= 0; i++) if ((r = i2c1(1 << 8 | (i ? 0 : 1 << 10) | (i + 1 == n ? 1 << 9 : 0))) >= 0) pl_add(l, r); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); return l; }
 void pl_i2cw(int a, struct list *l, int line) { u32 i; int r = 0; i2cto(a); for (i = 0; i < l->n && r >= 0; i++) r = i2c1((((int *)l->p)[i] & 255) | (i + 1 == l->n ? 1 << 9 : 0)); if (r < 0) stop_(line, "nothing answers at I2C address 0x%02x", a); }
-int pl_peek(u32 a) { return R(a & ~3); } void pl_poke(u32 a, int v) { R(a & ~3) = v; }	/* registers of the chip; the kernel says which a program may reach */
+static int own_(u32 a, int line) { if (a >> 28 != 2) return 1; pl_stop("peek and poke are for registers and flash; this address is in the memory", line); return 0; }
+int pl_peek(u32 a, int line) { return own_(a, line) ? R(a & ~3) : 0; } void pl_poke(u32 a, int v, int line) { if (own_(a, line)) R(a & ~3) = v; }	/* registers of the chip; the kernel says which a program may reach */
 /* ---- a chain of WS2812 lights, 0xRRGGBB each: a part of the first PIO makes the signal, 10 ticks of 125 ns for a
  * bit. The radio has the third PIO, so nothing is reset here; state machine 3 and the last 4 instructions are taken. */
 #define PIO 0x50200000

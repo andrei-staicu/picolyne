@@ -3,16 +3,18 @@
  * types that it is called with. Memory needs no collector: see runtime.c. */
 #include "cc.h"
 enum { L_EOF, L_NL = 128, L_IN, L_OUT, L_INT, L_REAL, L_TEXT, L_NAME, L_EQ, L_NE, L_LE, L_GE, L_SHL, L_SHR, L_POW, L_IDIV, L_ARROW, L_SET };
-struct lex { const char *p, *end, *at, *src, *file, *br; int line, bline, ni, out, tok, v, op; short ind[20]; u8 paren, bol; float f; name *nm; const char *s; u32 n; };	/* at: where the word begins; br, bline: where the first open bracket is */
-static struct lex x; static int trying;	/* there is a 'try' somewhere */
+struct lex { const char *p, *end, *at, *src, *file, *br; int line, bline, ni, out, tok, v, op; u8 paren, bol; float f; name *nm; const char *s; u32 n; short ind[20]; };	/* at: where the word begins; br, bline: where the first open bracket is */
+static struct lex x;
+static struct lex *place_(const struct lex *l) { u32 n = (u32)((struct lex *)0)->ind + 2 * (l->ni + 1); struct lex *k = tmp_(n); memcpy(k, l, n); return k; } static void go_to(const struct lex *k) { memcpy(&x, k, (u32)((struct lex *)0)->ind + 2 * (k->ni + 1)); }	/* a place in the text, without the part of ind that is not in use */
+static int trying;	/* there is a 'try' somewhere */
 extern type t_text; type t_text = { T_PTR, 1, .size = 4, .align = 4, .of = &t_char }, t_mark = { T_PTR, 1, .size = 4, .align = 4, .of = &t_void };
 static type t_cell = { T_BOOL, 1, .size = 4, .align = 4 };	/* true or false in a list takes four bytes like everything else */
 static type lhead = { T_STRUCT, .size = 16, .align = 4 };
 struct fact { struct fact *next; name *scope, *var; type *t; u8 shared, set, left, used, moves, n; };	/* set: gets a new value inside, so it has to be a copy; left, used: a loop did not keep its last text, but somebody reads it; n: how many results */
-static struct fact *facts; static int changed, unsure, settled;
+static struct fact *facts; static int changed, unsure, settled, before;
 static type t_any = { T_INT, 0, .size = 4, .align = 4 };	/* not known yet: the next look will tell; settled: nobody knows, so it is a whole number */
 struct var { struct var *next; name *nm, *mod; sym *s; type *t; struct fact *f; u8 alias, par, lent, shade, add; sym *own, *in, *nth; type *box; node *is; };	/* alias: s is the address of an element; lent: a text that somebody else keeps; is: a plain number; shade: only known in its loop; in, nth, box: the element is looked up each time, because the list may move */
-struct def { struct def *next; name *nm, *mod; int np, line; name *par[8]; struct lex *dflt[8], body, value; u8 simple, busy, self, deep; }; static struct def *defs;	/* simple: only 'return value'; deep: how many times one that calls itself is put into itself */
+struct def { struct def *next; name *nm, *mod; int np, line; name *par[8]; struct lex *dflt[8], *body, *value; u8 simple, busy, self, deep; }; static struct def *defs;	/* simple: only 'return value'; deep: how many times one that calls itself is put into itself */
 struct inst { struct inst *next; name *nm; struct def *d; sym *f, *more[7]; int line; type *ret, *types[8]; struct fact *rf; int done, begun, nres; u8 pokes, fails, swaps, drops; }; static struct inst *insts;	/* more: the second result and so on */
 struct rec { struct rec *next; name *nm, *mod; type *t; sym *zero; }; static struct rec *recs;
 struct mod { struct mod *next; name *nm; const char *file, *src, *end; int ran, done; }; static struct mod *mods; struct use { struct use *next; name *mod, *nm, *what; struct mod *m; }; static struct use *uses_;	/* nm in mod is what in m, or all of m */
@@ -23,7 +25,7 @@ static int swaps, drops;	/* a list of the main program is replaced; elements go 
 static int pokes, fails;	/* lists, or texts of others, are changed in the function that is being read; something in it can go wrong */
 static struct { struct fact *f; int deep; } owner;	/* whose variable the last expression was, and how many [ ] below it */
 static void *again[5];
-static void retry(void) { if (changed || unsure) __builtin_longjmp(again, 1); }
+static void retry(void) { if (changed || unsure || before) __builtin_longjmp(again, 1); }
 static const char *spot;	/* what an error is about, when it is not the word that was read last */
 static void __attribute__((noreturn)) fault(const char *p, const char *m, const char *n) { if (on_error) on_error(); spot_ = p; from_ = x.src; file_ = x.file; die(m, n); }
 static char *phrase(const char *a, const char *b, const char *c, const char *d);
@@ -134,7 +136,7 @@ static sym *libfn(const char *s, type *r)	/* every one is made once */
 { static struct libf { struct libf *next; const char *s; type *r; sym *f; } *all[32]; u32 h = 0, i; struct libf *l; for (i = 0; s[i]; i++) h = h * 5 + s[i]; h &= 31; for (l = all[h]; l; l = l->next) if (l->r == r && !strcmp(l->s, s)) return l->f; { int k = brief_; type *f; brief_ = 0; l = mem(sizeof *l); l->s = s; l->r = r; f = func_of(r); f->open = 1; l->f = library(s, f); l->next = all[h]; all[h] = l; brief_ = k; } return l->f; }
 static node *lib(const char *s, type *r, node *a, node *b, node *c, node *d)
 {
-	static const char grows[] = " pl_more pl_add pl_addt pl_addl pl_addr pl_del pl_pop pl_rpop pl_insert pl_open pl_clear pl_extend pl_put pl_unkey pl_sort pl_sortby pl_reverse pl_rset pl_remove pl_client pl_rest ", trap[] = " pl_char pl_int pl_float pl_at pl_del pl_pop pl_rpop pl_best pl_get pl_unkey pl_idiv pl_imod pl_fdiv pl_fmod pl_read pl_write pl_append pl_output pl_fetch pl_pin pl_level pl_analog pl_pwm pl_servo pl_raise pl_i2cw pl_i2cr pl_pixels pl_pick pl_base pl_pos pl_serve pl_pulse pl_serial pl_remove pl_connect ";
+	static const char grows[] = " pl_more pl_add pl_addt pl_addl pl_addr pl_del pl_pop pl_rpop pl_insert pl_open pl_clear pl_extend pl_put pl_unkey pl_sort pl_sortby pl_reverse pl_rset pl_remove pl_client pl_rest ", trap[] = " pl_char pl_int pl_float pl_at pl_del pl_pop pl_rpop pl_best pl_get pl_unkey pl_idiv pl_imod pl_fdiv pl_fmod pl_read pl_write pl_append pl_output pl_fetch pl_pin pl_level pl_analog pl_pwm pl_servo pl_peek pl_poke pl_raise pl_i2cw pl_i2cr pl_pixels pl_pick pl_base pl_pos pl_serve pl_pulse pl_serial pl_remove pl_connect ";
 	node *l = NULL, **q = &l, *v[4]; int i, g = among(grows, s); v[0] = a; v[1] = b; v[2] = c; v[3] = d;
 	for (i = 0; i < 4 && v[i]; i++) { node *w = v[i]; if (w->op == N_NUM || w->next) { w = tmp_(sizeof *w); *w = *v[i]; w->next = NULL; } *q = w; q = &w->next; }
 	if (owned(r) && r != &t_void) temps = 1; if (g) pokes++; if (g && among(" pl_del pl_pop pl_rpop pl_clear pl_unkey pl_remove pl_rset ", s)) drops++; l = call(var(libfn(s, r)), l, i); if (l->op != N_CALL) return l; if (!g) l->s = (sym *)4; if (trying && among(trap, s)) l->v |= 256; if (among(trap, s)) fails = 1; return l;
@@ -295,7 +297,7 @@ static int arguments(node **v, int max, const char *f)
 static const char builtin[] =
 	"upper\0pl_upper\0tt\0lower\0pl_lower\0tt\0strip\0pl_strip\0tt\0lstrip\0pl_lstrip\0tt\0rstrip\0pl_rstrip\0tt\0find\0pl_find\0itt\0startswith\0pl_starts\0btt\0endswith\0pl_ends\0btt\0count\0pl_count\0itt\0replace\0pl_replace\0tttt\0isnumber\0pl_isnum\0bt\0isdigit\0pl_isdigit\0bt\0join\0pl_join\0ttT\0ljust\0pl_ljust\0tti\0rjust\0pl_rjust\0tti\0center\0pl_center\0tti\0index\0pl_pos\0ittn\0\1\0"
 	"chr\0pl_chr\0ti\0ord\0pl_ord\0it\0input\0pl_input\0tt?\0read\0pl_read\0tt\0write\0pl_write\0vtt\0append\0pl_append\0vtt\0exists\0pl_exists\0bt\0run\0pl_run\0it\0output\0pl_output\0tt\0fetch\0pl_fetch\0ttt?\0start_fetch\0pl_ask\0vtt?\0fetched\0pl_fetched\0t\0time\0pl_time\0tt?\0arg\0pl_arg\0ti\0args\0pl_args\0i\0eof\0pl_eof\0b\0random\0pl_random\0iii\0"
-	"peek\0pl_peek\0ii\0poke\0pl_poke\0vii\0button\0pl_button\0b\0temperature\0pl_temp\0f\0temp\0pl_temp\0f\0analog\0pl_analog\0fin\0pwm\0pl_pwm\0viifn\0servo\0pl_servo\0vifn\0millis\0millis\0i\0micros\0micros\0i\0"
+	"peek\0pl_peek\0iin\0poke\0pl_poke\0viin\0button\0pl_button\0b\0temperature\0pl_temp\0f\0temp\0pl_temp\0f\0analog\0pl_analog\0fin\0pwm\0pl_pwm\0viifn\0servo\0pl_servo\0vifn\0millis\0millis\0i\0micros\0micros\0i\0"
 	"json\0pl_pick\0tttt?n\0serve\0pl_serve\0vin\0path\0pl_path\0t\0query\0pl_query\0tt\0reply\0pl_reply\0vtt?\0serial\0pl_serial\0vii?n\0send\0pl_send\0vt\0receive\0pl_receive\0t\0connect\0pl_connect\0itin\0connected\0pl_there\0bi\0pulse\0pl_pulse\0iiiin\0i2c_read\0pl_i2cr\0liiin\0i2c_write\0pl_i2cw\0viLn\0pixels\0pl_pixels\0viLn\0"
 	"sin\0sinf\0ff\0cos\0cosf\0ff\0tan\0tanf\0ff\0asin\0asinf\0ff\0acos\0acosf\0ff\0atan\0atanf\0ff\0atan2\0atan2f\0fff\0sqrt\0sqrtf\0ff\0exp\0expf\0ff\0log\0logf\0ff\0log10\0log10f\0ff\0log2\0log2f\0ff\0hypot\0hypotf\0fff\0\1\0";
 static const char *entry(const char *n, int method) { const char *p = builtin; int part = 1; for (;;) { if (*p == 1) { if (!part || method) return NULL; part = 0; p += 2; continue; } if (part == method) { if (!n) maybe(p); else if (!strcmp(p, n)) return p + strlen(p) + 1; } p += strlen(p) + 1; p += strlen(p) + 1; p += strlen(p) + 1; } }
@@ -321,7 +323,7 @@ static node *here_in(struct def *d, node **v, type **types, name *nm)	/* the cal
 		if (a->op == N_NUM && num_(y)) p->is = cast(a, y); else if (a->op == N_VAR && !a->s->glob && !a->v && a->t == y && !isrec(y)) p->s = a->s;
 		else { node *s; p->alias = isrec(y); p->s = hidden(isrec(y) ? ptr_to(y) : y); s = assign(var(p->s), arg_(a, y, 0)); if (istext(y) && a->op != N_CALL) patch[np++] = s; first = both_(first, s); }
 	}
-	vars = list; scope = nm; home = d->mod; cur = &none; ret = NULL; d->busy++; x = d->value; spot = NULL; r = expr(); d->busy--; vars = kv; scope = ks; home = kh; cur = kc; ret = kr; x = keep; line_ = x.line; spot = sp;
+	vars = list; scope = nm; home = d->mod; cur = &none; ret = NULL; d->busy++; go_to(d->value); spot = NULL; r = expr(); d->busy--; vars = kv; scope = ks; home = kh; cur = kc; ret = kr; x = keep; line_ = x.line; spot = sp;
 	if (po != pokes) while (np--) patch[np]->b = lib("pl_keep", &t_text, patch[np]->b, NULL, NULL, NULL); owner.f = NULL; return both_(first, r);
 }
 static void leave_function(void)	/* return goes straight home when nothing has to be cleaned up */
@@ -331,9 +333,10 @@ static u32 stack_used(void) { return bottom - (u32)__builtin_frame_address(0); }
 static void make(struct inst *t)	/* the code of a function for these types */
 {
 	struct def *d = t->d; name *nm = t->nm; type **types = t->types; int i, kb = d->busy, kself = d->self; t->begun = 1; d->busy = 0; d->self = 1;
-	struct lex keep = x; struct var *kv = vars, *p; struct inst *kc = cur; name *ks = scope, *kh = home; sym *kr = ret, *kl = swap_locals(NULL), *par = NULL, **pq = &par; struct site *kst = sites; const char *sp = spot; void *since[2]; int kt = temps, kd = depth_, ku = nuser, out, kp = pokes, kf = fails, ks_ = swaps, kd_ = drops, ktr = tries, klt = looptries, clean, kn = needout; node *body = NULL, **b = &body, *init = NULL, **iq = &init; type *ft;
+	struct lex keep = x; struct var *kv = vars, *p; struct inst *kc = cur; name *ks = scope, *kh = home; sym *kr = ret, *kl = swap_locals(NULL), *par = NULL, **pq = &par; struct site *kst = sites; const char *sp = spot; void *since[2]; int kt = temps, kd = depth_, ku = nuser, out, kp = pokes, kf = fails, ks_ = swaps, kd_ = drops, ktr = tries, klt = looptries, clean, kn = needout; void *ka[5]; node *body = NULL, **b = &body, *init = NULL, **iq = &init; type *ft;
 	t->ret = t->rf->t ? known(t->rf->t) : NULL; vars = NULL; cur = t; scope = nm; home = d->mod; temps = 0; depth_ = 0; nuser = 0; pokes = fails = swaps = drops = tries = looptries = 0; sites = NULL; spot = NULL; t->pokes = t->fails = t->swaps = t->drops = 1; needout = clean = 0;
-	ft = func_of(t->ret ? isrec(t->ret) ? list_of(t->ret) : t->ret : t->rf->set ? &t_int : &t_void); ft->open = 1; t->f->t = ft; trees_since(since, 0); out = nuser++; ret = t->ret ? hidden(isrec(t->ret) ? list_of(t->ret) : t->ret) : NULL;
+	ft = func_of(t->ret ? isrec(t->ret) ? list_of(t->ret) : t->ret : t->rf->set ? &t_int : &t_void); ft->open = 1; t->f->t = ft; trees_since(since, 0); memcpy(ka, again, sizeof ka); if (__builtin_setjmp(again)) { unsure = 1; brief_ = 1; goto home_; }	/* something in it is not known yet: the others may tell more in the same look */
+	out = nuser++; ret = t->ret ? hidden(isrec(t->ret) ? list_of(t->ret) : t->ret) : NULL;
 	for (i = 0; i < d->np; i++) {
 		type *y = types[i]; int al = isrec(y); struct fact *f = fact(nm, d->par[i]); p = tmp_(sizeof *p); p->nm = d->par[i]; p->f = f; learn(f, y); p->t = al ? y : known(f->t); p->alias = al; p->par = 1; p->next = vars; vars = p;
 		p->s = hidden(al ? ptr_to(y) : y); p->s->par = 1; *pq = p->s; pq = &p->s->par_next;
@@ -342,7 +345,7 @@ static void make(struct inst *t)	/* the code of a function for these types */
 		else if (isbox(y) && f->set) { p->own = hidden(&t_int); clean = 1; *iq = stm(assign(var(p->own), num1(0))); iq = &(*iq)->next; }
 		else if (istext(y)) { if (!f->set) p->lent = 1; else clean = 1, *iq = stm(assign(var(p->s), lib("pl_own", &t_text, num1(0), mine(var(p->s)), NULL, NULL))), iq = &(*iq)->next; }
 	}
-	x = d->body; opened = "def"; block(&b);
+	go_to(d->body); opened = "def"; block(&b);
 	{ node *z = NULL, **zq = &z, *l = mk(S_LABEL, NULL, NULL, NULL), *tail = NULL, **tq = &tail; struct var *w; l->v = out;
 	  for (w = vars; w; w = w->next) {
 		int isp = 0; if (w->is || (w->alias && !w->par) || w->s->glob) continue; for (i = 0; i < d->np; i++) if (d->par[i] == w->nm && w->par) isp = 1; if (w->lent) { continue; }
@@ -351,13 +354,14 @@ static void make(struct inst *t)	/* the code of a function for these types */
 		else if (!isp) emit(&zq, stm(assign(var(w->s), number(0, w->t)))); }
 	  if (ret) emit(&zq, stm(assign(var(ret), number(0, ret->t)))); if (!clean && !needout && !(trying && fails)) leave_function(); else emit(&b, l); emit(&b, tail); if (ret) { node *r = mk(S_RET, NULL, var(ret), NULL); emit(&b, r); }
 	  *iq = body; *zq = init ? init : body; t->f->t = func_of(ft->of); function(t->f, par, z ? z : init ? init : body); }
-	t->f->t = ft; t->done = 1; t->pokes = !!pokes; t->fails = !!fails; t->swaps = !!swaps; t->drops = !!drops; trees_since(since, 1); x = keep; line_ = x.line; vars = kv; cur = kc; scope = ks; home = kh; ret = kr; swap_locals(kl); temps = kt; depth_ = kd; nuser = ku; pokes = kp; fails = kf; swaps = ks_; drops = kd_; tries = ktr; looptries = klt; sites = kst; spot = sp; needout = kn; d->busy = kb; d->self = kself;
+	t->f->t = ft; t->done = 1; t->pokes = !!pokes; t->fails = !!fails; t->swaps = !!swaps; t->drops = !!drops;
+home_:	memcpy(again, ka, sizeof ka); trees_since(since, 1); x = keep; line_ = x.line; vars = kv; cur = kc; scope = ks; home = kh; ret = kr; swap_locals(kl); temps = kt; depth_ = kd; nuser = ku; pokes = kp; fails = kf; swaps = ks_; drops = kd_; tries = ktr; looptries = klt; sites = kst; spot = sp; needout = kn; d->busy = kb; d->self = kself;
 }
 static node *instance(struct def *d, node **v, int n)	/* calls a function of the program; makes it when these types are new. An argument may be missing: NULL */
 {
 	char key[260]; u32 k = 0; int i; struct inst *t; const char *s; name *nm; node *a = NULL, **q = &a; type *types[8];
 	if (n > d->np) wrong(phrase("'", d->nm->s_, "' takes fewer arguments: ", d->np ? "see its definition" : "none"), NULL);
-	for (i = 0; i < d->np; i++) if (i >= n || !v[i]) { struct lex keep = x; name *ks = scope, *kh = home; struct var *kv = vars; if (!d->dflt[i]) wrong(phrase(phrase("'", d->nm->s_, "' also needs a value for '", NULL), d->par[i]->s_, "'", NULL), NULL); x = *d->dflt[i]; scope = n_ret; home = d->mod; vars = NULL; v[i] = expr(); scope = ks; home = kh; vars = kv; x = keep; line_ = x.line; }
+	for (i = 0; i < d->np; i++) if (i >= n || !v[i]) { struct lex keep = x; name *ks = scope, *kh = home; struct var *kv = vars; if (!d->dflt[i]) wrong(phrase(phrase("'", d->nm->s_, "' also needs a value for '", NULL), d->par[i]->s_, "'", NULL), NULL); go_to(d->dflt[i]); scope = n_ret; home = d->mod; vars = NULL; v[i] = expr(); scope = ks; home = kh; vars = kv; x = keep; line_ = x.line; }
 	if (d->mod != n_main) { for (s = d->mod->s_; *s && k < 24; ) key[k++] = *s++; key[k++] = ':'; } for (s = d->nm->s_; *s && k < 70; ) key[k++] = *s++; for (i = 0; i < d->np; i++) { type *y = known(v[i]->t); if (y->k == T_VOID) wrong("this gives no value", NULL); if (any(y)) { unsure = 1; return number(0, &t_any); } if (isint(y)) y = y->k == T_BOOL ? &t_bool : &t_int; types[i] = y; key[k++] = '.'; k = typename(key, k, y); }
 	nm = intern(key, k); if (d->simple && d->busy < (d->self ? d->deep : 1)) return here_in(d, v, types, nm);
 	for (t = insts; t; t = t->next) if (t->nm == nm) break;
@@ -625,7 +629,9 @@ static node *condition(void) { node *c; int k = temps; temps = 0; c = yes(expr()
 static node *duration(void) { node *n = number_(expr()); int m = 1000; if (isword("ms")) m = 1, next(); else if (isword("s") || isword("seconds") || isword("second")) next(); else if (isword("min") || isword("minutes") || isword("minute")) m = 60000, next(); else if (isword("h") || isword("hours") || isword("hour")) m = 3600000, next(); return m == 1 ? cast(n, &t_int) : cast(binary(N_MUL, n, n->t->k == T_FLOAT ? real(m) : num1(m)), &t_int); }
 static node *body(void) { node *n = NULL, **q = &n; want(':'); block(&q); return mk(S_BLOCK, NULL, n, NULL); }
 static node *round_(void) { int k = looptries; node *n; looptries = tries; n = body(); looptries = k; return n; }	/* the body of a loop */
-static void line(node ***q);
+static void one_line(node ***q);
+static void line(node ***q)	/* what the lines before have changed does not keep this one from being looked at; `before` remembers it for the end */
+{ int k = changed; before |= k; changed = 0; one_line(q); changed |= k; }
 static void tofar(void) { oops(opened ? phrase("the lines that belong to '", opened, "' have to stand further to the right", NULL) : "the lines of this block have to stand further to the right", NULL); }
 static void block(node ***q) { if (x.tok != L_NL) { line(q); return; } next(); if (x.tok != L_IN) tofar(); next(); while (x.tok != L_OUT && x.tok != L_EOF) line(q); if (x.tok == L_OUT) next(); }
 static void shut(void) { if (x.tok == L_EOF && x.paren && x.br) { line_ = x.bline; fault(x.br, "this bracket is never closed", NULL); } }	/* or it would swallow the rest without a word */
@@ -787,7 +793,7 @@ static void compound(node ***q)
 	if (word("for")) { int k = looptries; looptries = tries; loop(q, NULL); looptries = k; return; } if (word("try")) { attempt(q); return; }
 	if (word("repeat")) { sym *k = hidden(&t_int); node *s; emit(q, stm(assign(var(k), whole_(expr())))); depth_++; c = binary(N_GT, var(k), num1(0)); s = stm(assign(var(k), binary(N_ADD, var(k), num1(-1)))); n = mk(S_LOOP, NULL, round_(), s); depth_--; n->c = c; emit(q, n); return; }
 }
-static void line(node ***q)
+static void one_line(node ***q)
 {
 	int nx = follows(), at = x.line, sw = swaps; node *n = NULL, **p = &n; temps = 0; nest = 0; hint = NULL; spot = NULL; owner.f = NULL;
 	if (x.tok == L_IN) oops("this line stands too far to the right", NULL);
@@ -812,10 +818,10 @@ static const char *instead(const char *n)	/* for people who know other languages
 static void definition(void)
 {
 	struct def *d = tmp_(sizeof *d), *o; next(); if (x.tok != L_NAME) oops("a function needs a name", NULL); d->nm = x.nm; d->mod = home; d->line = x.line; for (o = defs; o; o = o->next) if (o->nm == d->nm && o->mod == home) oops("there are two functions '@'", d->nm->s_); next(); want('(');
-	while (x.tok != ')') { int i; if (d->np == 8) oops("at most 8 parameters", NULL); if (x.tok != L_NAME) oops(x.tok == '*' ? "the number of parameters is fixed here: use a list" : "a name is missing here", NULL); for (i = 0; i < d->np; i++) if (d->par[i] == x.nm) oops("this parameter is there twice", NULL); d->par[d->np] = x.nm; next(); if (skip('=')) { *(d->dflt[d->np] = tmp_(sizeof x)) = x; { int k = 0; while (!((x.tok == ',' || x.tok == ')') && !k)) { if (x.tok == '(' || x.tok == '[' || x.tok == '{') k++; if (x.tok == ')' || x.tok == ']' || x.tok == '}') k--; if (x.tok == L_EOF) oops("')' is missing here", NULL); next(); } } } else if (d->np && d->dflt[d->np - 1]) oops("parameters without a value of their own come first", NULL); d->np++; if (x.tok == ':') oops("types are found by the compiler: just the name", NULL); if (!skip(',')) break; }
-	want(')'); if (x.tok == L_ARROW) oops("types are found by the compiler: just ':'", NULL); opened = "def"; want(':'); d->body = x;
-	{ struct lex k = x; if (x.tok == L_NL) { next(); if (x.tok == L_IN) next(); } if (isword("return")) { const char *from; int c = 0, deep; next(); d->value = x; from = x.at; deep = x.paren - (x.tok == '(' || x.tok == '[' || x.tok == '{'); while (x.tok != L_NL && x.tok != L_EOF) { if (x.tok == ',' && x.paren == deep) c = 1; if (x.tok == L_NAME && x.nm == d->nm) d->deep++; next(); } d->deep = d->deep < 2 ? 5 : d->deep < 3 ? 4 : 2; if (x.at - from < 90 && x.at != from && !c) { if (k.tok != L_NL) d->simple = 1; else { next(); d->simple = x.tok == L_OUT || x.tok == L_EOF; } } } x = k; }
-	d->body = skip_block(); d->next = defs; defs = d;
+	while (x.tok != ')') { int i; if (d->np == 8) oops("at most 8 parameters", NULL); if (x.tok != L_NAME) oops(x.tok == '*' ? "the number of parameters is fixed here: use a list" : "a name is missing here", NULL); for (i = 0; i < d->np; i++) if (d->par[i] == x.nm) oops("this parameter is there twice", NULL); d->par[d->np] = x.nm; next(); if (skip('=')) { d->dflt[d->np] = place_(&x); { int k = 0; while (!((x.tok == ',' || x.tok == ')') && !k)) { if (x.tok == '(' || x.tok == '[' || x.tok == '{') k++; if (x.tok == ')' || x.tok == ']' || x.tok == '}') k--; if (x.tok == L_EOF) oops("')' is missing here", NULL); next(); } } } else if (d->np && d->dflt[d->np - 1]) oops("parameters without a value of their own come first", NULL); d->np++; if (x.tok == ':') oops("types are found by the compiler: just the name", NULL); if (!skip(',')) break; }
+	want(')'); if (x.tok == L_ARROW) oops("types are found by the compiler: just ':'", NULL); opened = "def"; want(':');
+	{ struct lex k = x; if (x.tok == L_NL) { next(); if (x.tok == L_IN) next(); } if (isword("return")) { const char *from; struct lex v; int c = 0, deep; next(); v = x; from = x.at; deep = x.paren - (x.tok == '(' || x.tok == '[' || x.tok == '{'); while (x.tok != L_NL && x.tok != L_EOF) { if (x.tok == ',' && x.paren == deep) c = 1; if (x.tok == L_NAME && x.nm == d->nm) d->deep++; next(); } d->deep = d->deep < 2 ? 5 : d->deep < 3 ? 4 : 2; if (x.at - from < 90 && x.at != from && !c) { if (k.tok != L_NL) d->simple = 1; else { next(); d->simple = x.tok == L_OUT || x.tok == L_EOF; } } if (d->simple) d->value = place_(&v); } x = k; }
+	{ struct lex k = skip_block(); d->body = place_(&k); } d->next = defs; defs = d;
 }
 static u32 fixed(const void *p, u32 n) { u32 o = data_room(n + 9, 4); memset(data_ + o, 0, n + 9); memcpy(data_ + o + 8, p, n); return o + 8; }	/* a text or an empty list, as it looks in memory, that is never given back */
 static void aside(struct lex *l, const char *s, u32 n) { const char *f = x.file; memset(l, 0, sizeof *l); l->src = l->p = s; l->end = s + n; l->file = f; l->line = 1; l->bol = 1; }
@@ -857,13 +863,20 @@ static node *begin_, **beginq;
 static struct seg { struct seg *next; sym *f; int event; } *segs, **segq;	/* the main part of a large program is made in pieces, so that its trees never need much memory; its variables are all shared then */
 static void segment(node *b, int event)
 { struct seg *s = *segq; if (!s) *segq = s = mem(sizeof *s), s->f = mem(sizeof *s->f); segq = &s->next; s->event = event; memset(s->f, 0, sizeof *s->f); s->f->kind = K_FUNC; s->f->glob = 1; s->f->nm = n_main; s->f->t = func_of(&t_void); function(s->f, NULL, b); }
+static void carefully(node ***q)	/* a line of the main part; when it cannot be understood yet, it is left out of this look */
+{
+	struct lex k = x; struct var *kv = vars; struct inst *kc = cur; name *ks = scope, *kh = home; sym *kr = ret, *kl = swap_locals(NULL); struct site *kst = sites; int kd = depth_, ku = nuser, kt = tries, klt = looptries, kn = needout; void *ka[5]; swap_locals(kl); memcpy(ka, again, sizeof ka);
+	if (!__builtin_setjmp(again)) line(q);
+	else { unsure = 1; brief_ = 1; nest = 0; vars = kv; cur = kc; scope = ks; home = kh; ret = kr; swap_locals(kl); sites = kst; depth_ = kd; nuser = ku; tries = kt; looptries = klt; needout = kn; x = k; line_ = x.line; over(); }
+	memcpy(again, ka, sizeof ka);
+}
 static void toplevel(node ***q)
 {
 	struct var *v; void *since[2]; node *b = NULL, **bq = &b; sym *kl = NULL; u32 n0; int own = split && home == n_main; if (own) kl = swap_locals(NULL), trees_since(since, 0); n0 = trees(); next();
 	while (x.tok != L_EOF) {
-		if (isword("def") || (isword("record") && follows() != '=')) over(); else if (x.tok == L_NL) next(); else line(own ? &bq : q);
+		if (isword("def") || (isword("record") && follows() != '=')) over(); else if (x.tok == L_NL) next(); else carefully(own ? &bq : q);
 		if (own && b && (trees() > n0 + 2 || x.tok == L_EOF)) { segment(b, 0); trees_since(since, 1); b = NULL; bq = &b; swap_locals(NULL); }
-		if (!split && trees() > n0 + 9 && !talk_) { split = changed = 1; retry(); } }
+		if (!split && trees() > n0 + (x.end - x.src > 12000 ? 4 : 9) && !talk_) { split = changed = 1; retry(); } }
 	if (own) { if (b) segment(b, 0); swap_locals(kl); trees_since(since, 1); }
 	for (v = vars; v; v = v->next) { if (v->s->glob || v->alias || v->lent) continue; if (isrec(v->t)) { int i; for (i = 0; i < 32; i++) if (v->t->n >> i & 1) { node *m = var(v->s); m->t = &t_int; m->v = 4 * i; m->s->taken = 1; emit(&beginq, stm(assign(m, num1(0)))); } } else emit(&beginq, stm(assign(var(v->s), number(0, v->t)))); }
 }
@@ -879,13 +892,13 @@ static void look_at(const char *b, u32 n, const char *path)	/* until everything 
 {
 	int pass; node *first, **q; sym *m; settled = changed = split = late = 0; brief_ = 1; bottom = (u32)__builtin_frame_address(0); first_file = path; heads_ = 1;
 	for (pass = 0; pass < 40; pass++) {
-		struct mod *o; on_error = NULL; start_again(); settled = pass && !changed; if (__builtin_setjmp(again)) { nest = 0; latecomers(); continue; } changed = unsure = 0; on_error = retry;
+		struct mod *o; on_error = NULL; start_again(); settled = pass && !changed && !before; if (__builtin_setjmp(again)) { nest = 0; latecomers(); continue; } changed = unsure = before = 0; on_error = retry;
 		memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; defs = NULL; insts = NULL; recs = NULL; uses_ = NULL; for (o = mods; o; o = o->next) o->ran = -1; globals = vars = NULL; cur = multi = NULL; scope = home = n_main; ret = NULL; events = NULL; eq = &events; client_ = NULL; nwhen = nevent = nuser = late = depth_ = tries = looptries = pokes = fails = swaps = drops = nest = 0; trying = talk_; sites = NULL; spot = opened = NULL; begin_ = NULL; beginq = &begin_; begin_function(); first = NULL; q = &first; segq = &segs;
 		callers = answers(b, x.end); skim(); if (callers && !client_) { aside(&x, " Client:\n    id = 0\n    address = \"\"\n", 37); x.bol = 0; callers = 2; record(); client_ = recs; } trying_ = trying; memset(&x, 0, sizeof x); x.src = x.p = b; x.end = b + n; x.file = path; x.line = 1; x.bol = 1; if (callers) reception(&q); toplevel(&q);
 		latecomers();
 		if (split) { struct seg *s; for (s = segs; s && s != *segq; s = s->next) s->f->t = func_of(&t_void), emit(s->event ? &eq : &q, stm(call(var(s->f), NULL, 0))); }
 		if (nevent) { node *l; emit(&eq, stm(lib("pl_rest", &t_void, num1(nwhen), NULL, NULL, NULL))); depth_ = 1; l = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, events, NULL), NULL); emit(&q, l); }
-		if (changed || unsure) continue;
+		if (changed || unsure || before) continue;
 		{ node *z = mk(S_RET, NULL, num1(0), NULL); z->v = 1; emit(&q, z); emit(&beginq, first); brief_ = 0; m = tmp_(sizeof *m); m->nm = n_main; m->t = func_of(&t_int); m->kind = K_FUNC; m->glob = 1; n_main->s = m; if (!talk_) { sym *k = mem(sizeof *k); *k = *m; n_main->s = m = k; } function(m, NULL, begin_); }
 		on_error = NULL; return;
 	}

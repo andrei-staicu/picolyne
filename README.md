@@ -339,7 +339,7 @@ What programs have in common (`src/runtime.c` for texts, lists, pins and events)
 A text or a list has one owner. What an expression makes on the way is on a chain and goes away at the end of the line.
 
 ## Limits
-Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling takes 100 KB of memory for a program of 90 lines, 130 KB for one of 350; one of 1100 lines (25 KB) needs 210 KB and still fits. From 5000 characters on only small loops are made twice, from 12 000 on only the smallest, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
+Variables in a function: as many as you like, 128 of them can be in registers. 8 parameters, 8 results, 31 fields of a record, 65000 keys in a dictionary. Compiling needs memory: 100 KB for a program of 100 lines, 140 KB for one of 330, 200 KB for one of 960 (26 KB of text), which is about the largest that fits next to an SSH session. That one takes 3 seconds. From 5000 characters on only small loops are made twice, from 12 000 on only the smallest, and the variables of the main part are then all in memory instead of registers, to keep it that small. A loop over a list of records or lists may add elements to that list, but should not take any away.
 
 ## Contributing
 Everything is in this folder and has no other dependencies than a C compiler for ARM.

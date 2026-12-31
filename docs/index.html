@@ -65,7 +65,7 @@ speed = <u>500</u>
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:48px}.three p{margin:8px 0 18px}.three>div{display:flex;flex-direction:column}.three pre{margin-top:auto;flex:none;min-height:172px}
 @media(max-width:900px){.three{grid-template-columns:minmax(0,1fr)}.three pre{min-height:0}}
 </style>
-<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.13.3</span>.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
+<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.14</span>.</b> Running on real boards. If something behaves oddly, please <a href="https://github.com/andrei-staicu/picolyne/issues">open an issue</a>.</p></div></div>
 <section id="events"><div class="in"><h2>Say when, and it happens</h2><p style="margin-top:18px">No timers to set up, no interrupts, no loop with sleep. All of these can stand in one program and work at the same time.</p>
 <div class="three"><div><h3>Every so often</h3><p>Seconds, milliseconds, minutes or hours.</p><pre><code><b>every</b> <u>1</u> <b>min</b>:
     <b>if</b> temp() &gt; <u>40</u>:
