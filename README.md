@@ -335,6 +335,7 @@ Up to five callers at a time.
 |---|---|
 | `draw(x, y, text, colour)` | writes at a place; 0, 0 is the corner at the top left. The colour may be left out |
 | `box(x, y, width, height)`, `clear()` | a frame; an empty screen |
+| `leave()` | back to the lines that were there before, and `print` goes on as always. The end of the program does it too |
 | `colour("bold red")`, `colour("white on blue")`, `colour()` | for what is printed from now on; back to normal. `color` is the same |
 | `key(ms)` | `"a"`, `"enter"`, `"esc"`, `"up"`, `"down"`, `"left"`, `"right"`, `"pageup"`, ..; `key(-1)` waits as long as it takes |
 | `width()`, `height()` | of the terminal, also after it has changed |

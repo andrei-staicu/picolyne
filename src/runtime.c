@@ -196,7 +196,7 @@ char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quot
 /* ---- the screen of a terminal: clear, draw, box, colour, key, width, height ----
  * The first of them turns the terminal around: no echo, every key at once, a page of its own. exit() turns it back,
  * and so does Ctrl-C. Places count from 0, 0; what lies outside is not drawn, and a text cannot bring commands along. */
-struct scr { u32 old[15]; int raw, page, w, h, now, style; };	/* style: text + 1, ground + 1 << 9, bold, underline, reverse from bit 18; now: what the terminal has */
+struct scr { u32 old[15]; int raw, page, w, h, now, style, ends; };	/* style: text + 1, ground + 1 << 9, bold, underline, reverse from bit 18; now: what the terminal has */
 static struct scr *scr_(void) { if (!S->scr) { S->scr = need(sizeof *S->scr); memset(S->scr, 0, sizeof *S->scr); S->scr->w = 80; S->scr->h = 24; S->scr->now = -1; } return S->scr; }
 static void raw_(struct scr *c, int on) { u32 t[15]; if (on) { if (ioctl(0, 0x5401, c->old)) return; memcpy(t, c->old, 60); t[0] &= ~0x400; t[3] &= ~10; ioctl(0, 0x5404, t); c->raw = 1; } else if (c->raw) ioctl(0, 0x5404, c->old), c->raw = 0; }	/* no change of Enter, no lines, no echo; Ctrl-C stays a signal */
 static void scr_end(void) { struct scr *c = S->scr; if (!c) return; if (c->page) fputs("\033[0m\033[?25h\033[?1049l", &S->f[1]); fflush(&S->f[1]); raw_(c, 0); c->page = 0; }
@@ -205,7 +205,7 @@ static int sized(struct scr *c) { u16 z[4]; int w = c->w, h = c->h; if (!ioctl(1
 static struct scr *page_(int page)
 {
 	struct scr *c = scr_(); u32 a[5] = { (u32)scr_sig };
-	if (!c->raw && !c->page) { atexit(scr_end); syscall(174, 2, (long)a, 0, 8, 0, 0); syscall(174, 15, (long)a, 0, 8, 0, 0); raw_(c, 1); sized(c); }
+	if (!c->raw && !c->page) { if (!c->ends) atexit(scr_end), c->ends = 1; syscall(174, 2, (long)a, 0, 8, 0, 0); syscall(174, 15, (long)a, 0, 8, 0, 0); raw_(c, 1); sized(c); }
 	if (page && !c->page) { c->page = 1; S->f[1].line = 0; fputs("\033[?1049h\033[?25l\033[0m\033[2J", &S->f[1]); c->now = 0; }
 	return c;
 }
@@ -223,6 +223,7 @@ static int colour_(const char *s)	/* "red", "white on blue", "bold 204 on 17" */
 static void wear(struct scr *c, int st) { struct file *f = &S->f[1]; if (c->now == st) return; c->now = st; fputs("\033[0", f); if (st & 1 << 18) fputs(";1", f); if (st & 1 << 19) fputs(";4", f); if (st & 1 << 20) fputs(";7", f); if (st & 511) fprintf32(f, ";38;5;%d", (st & 511) - 1); if (st >> 9 & 511) fprintf32(f, ";48;5;%d", (st >> 9 & 511) - 1); fputs("m", f); }
 static void goto_(int x, int y) { fprintf32(&S->f[1], "\033[%d;%dH", y + 1, x + 1); }
 void pl_colour(const char *s) { page_(1)->style = colour_(s); }
+void pl_leave(void) { if (!S->scr) return; scr_end(); S->scr->style = 0; S->scr->now = -1; S->f[1].line = isatty(1); }	/* back to the lines that stood there before */
 void pl_clear_(void) { struct scr *c = page_(1); wear(c, c->style); fputs("\033[2J", &S->f[1]); }
 int pl_width(void) { struct scr *c = scr_(); sized(c); return c->w; } int pl_height(void) { struct scr *c = scr_(); sized(c); return c->h; }
 void pl_draw(int x, int y, const char *s, const char *how)	/* \n goes on below, at the same x */
