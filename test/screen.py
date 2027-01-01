@@ -2,7 +2,7 @@
 """draw, box, colour, clear, key, width, height: screen.lyne in a terminal, compared with the picture it has to give, and with what is left of
 it afterwards.  screen.py ROOT RUN.sh (see ../../test/pc.sh), or screen.py board for the board of test/dev/dev boot. Needs python3-pyte."""
 import os, shutil, subprocess, sys
-D = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D + '/../../test'); from play import *
+D = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D); from terminal import *
 if sys.argv[1] == 'board': subprocess.run([x for x in BOARD if x != '-tt'] + ['cat > /tmp/screen.lyne'], stdin=open(D + '/screen.lyne'), check=True); cmd = lambda t: BOARD + ['cd /tmp; ' + t]
 else: shutil.copy(D + '/screen.lyne', sys.argv[1] + '/root/p/'); cmd = lambda t: [sys.argv[2], '-c', 'cd /root/p; ' + t]
 go = lambda keys, **k: Play(cmd('picolyne screen.lyne; echo "left $?"; stty -a | grep -o " -*icanon"'), keys, 40, 12, **k)
@@ -21,4 +21,4 @@ p = go(['t', 'q']); ok('a colour that is none, in try', p.at[0][5][20:36], 'ther
 for k, w in (('e', 'there is no colour "purple"; there are red green blue .., 0 to 255'), ('d', 'line 21: division by zero')):
     p = go([k]); t = p.raw.decode('utf-8', 'replace'); ok(f'an error is seen behind the page: {w[:30]}', t[t.index('\x1b[?1049l'):].replace('\r', '').replace('\n', ''), lambda x: w in x and 'left 1' in x and ' icanon' in x)
 p = Play(cmd('picolyne screen.lyne'), ['a', '\x03'], 40, 12); ok('Ctrl-C', p.raw.endswith(b'\x1b[0m\x1b[?25h\x1b[?1049l') or p.raw[-80:])
-done()
+done(*(['/tmp/screen.lyne'] if sys.argv[1] == 'board' else []))
