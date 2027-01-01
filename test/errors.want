@@ -163,7 +163,7 @@ e53.lyne:1: error: there is no function 'zip': it is for loops: for a, b in zip(
 e54.lyne:4: error: this function returns a different number of values elsewhere (called in line 5)
     return 1, 2, 3
                   ^
-e55.lyne:1: error: there is no nothere.lyne beside this program, in /usr/local/lib/lyne, /usr/local/share/lyne or /usr/share/lyne
+e55.lyne:1: error: there is no nothere.lyne beside this program, in /usr/local/lib/lyne, /usr/local/share/lyne or /usr/share/lyne; maybe in the store: pkg install nothere
     import nothere
            ^
 e58.lyne:1: error: there is no 'match': use 'if' and 'elif'

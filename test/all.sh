@@ -5,4 +5,4 @@ D=$(cd "$(dirname "$0")" && pwd); W="$1/root/p"; mkdir -p "$W"; cp "$D"/*.lyne "
 check() { if cmp -s "$T" "$1"; then good=$((good + 1)); else bad=$((bad + 1)); echo "DIFFERENT: $1"; diff "$T" "$1" | head -${LINES_:-6}; fi; }
 for f in "$D"/*.out; do n=$(basename "$f" .out); timeout 30 "$2" -c "cd /root/p; picolyne $n.lyne" > "$T" 2>&1; check "$f"; done
 timeout 30 "$2" -c "cd /root/p; picolyne < talk.txt" > "$T" 2>&1; check "$D/talk.want"
-"$D/errors.sh" "$1" "$2" || bad=$((bad + 1)); rm "$T"; echo "$good good, $bad bad"; [ $bad = 0 ]
+"$D/errors.sh" "$1" "$2" || bad=$((bad + 1)); if python3 -c "import pyte" 2> /dev/null; then python3 "$D/screen.py" "$1" "$2" > "$T" 2>&1 && good=$((good + 1)) || { bad=$((bad + 1)); grep -A4 FAIL "$T"; }; fi; rm "$T"; echo "$good good, $bad bad"; [ $bad = 0 ]

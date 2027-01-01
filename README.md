@@ -319,8 +319,33 @@ A chat for everybody on the network, `nc pico.local 7000`:
 
 Up to five callers at a time.
 
+## Games, and other programs that fill the terminal
+    x = 10
+    y = 5
+    clear()                       # the first of these takes the whole screen; it comes back as it was at the end
+    while true:
+        draw(x, y, "@", "yellow")
+        k = key(100)              # waits 100 ms for a key; "" when there is none
+        draw(x, y, " ")
+        if k == "left" and x > 0: x -= 1
+        elif k == "right" and x < width() - 1: x += 1
+        elif k == "q": break
+
+| | |
+|---|---|
+| `draw(x, y, text, colour)` | writes at a place; 0, 0 is the corner at the top left. The colour may be left out |
+| `box(x, y, width, height)`, `clear()` | a frame; an empty screen |
+| `colour("bold red")`, `colour("white on blue")`, `colour()` | for what is printed from now on; back to normal. `color` is the same |
+| `key(ms)` | `"a"`, `"enter"`, `"esc"`, `"up"`, `"down"`, `"left"`, `"right"`, `"pageup"`, ..; `key(-1)` waits as long as it takes |
+| `width()`, `height()` | of the terminal, also after it has changed |
+
+[`tetris`](https://github.com/andrei-staicu/picolinux/tree/main/packages/tetris), `2048` and `mines` in the store are made with these.
+
+## Modules from the store
+`import` looks beside the program first, then for modules that were installed. `pkg install menu table` brings two: `menu.choose("What?", ["tea", "coffee"])` lets people choose with the arrows, `table.show(rows)` prints columns, `table.parse(read("list.csv"))` reads files with commas. `pkg new NAME lib` begins one of your own.
+
 ## More functions
-Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) pi int float bool hex bin chr ord`. `round(2.5)` is 3. `int("ff", 16)` reads another base.
+Numbers: `abs min max round floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 log2 hypot random(1, 6) seed(1) pi int float bool hex bin chr ord`. `round(2.5)` is 3. `int("ff", 16)` reads another base. After `seed(1)` the random numbers are the same every time.
 
 Lists: `len sum min max any all sorted reversed list(100, 0)`
 

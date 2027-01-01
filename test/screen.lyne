@@ -1,0 +1,31 @@
+# what is drawn, and which keys arrive: screen.py runs this in a terminal of 40 x 12 and looks at it
+clear()
+colour("white on blue")
+box(2, 1, 14, 5)
+draw(4, 1, " Title ", "bold yellow")
+draw(4, 2, "two\nlines")
+draw(-2, 7, "cut\x1b[31m off", "red on 0")
+draw(36, 8, "right edge")
+draw(5, 99, "nowhere")
+box(34, 9, 10, 9)
+colour("")
+draw(20, 2, "ăîș ✓", "green")
+draw(20, 3, "plain", "208 on 17 underline")
+n = 0
+while true:
+    k = key(-1)
+    n += 1
+    draw(0, 10, "{n} {k} {width()} {height()}      ")
+    if k == "q": stop
+    if k == "e": draw(0, 0, "x", "purple")
+    if k == "d": print 1 / (n - n)
+    if k == "t":
+        try: draw(0, 0, "x", "purple")
+        except e: draw(20, 5, e)
+    if k == "w":
+        t = millis()
+        if key(150) == "" and millis() - t >= 150: draw(20, 6, "waited")
+    if k == "i":
+        draw(20, 7, "")
+        name = input("name? ")
+        draw(20, 8, "hello " + name)

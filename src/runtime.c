@@ -11,8 +11,9 @@ struct dict { struct list l; u16 *ix; u32 nix; };	/* elements are key and value,
 #define KIND(l) (WHAT(l) & 127)
 /* An error ends the program, or inside of try it is remembered: then everybody returns something harmless and the
  * program looks at S->failed after each call that can go wrong. */
+static void scr_end(void);
 void pl_stop(const char *m, int line)
-{ if (S->catch) { if (!S->failed) { S->failed = 1; S->why = strdup(m); S->line_ = line; } return; } fflush(NULL); if (line) snprintf32(S->small, 64, "line %d: ", line), fputs_err(S->small); fputs_err(m); fputs_err("\n"); exit(1); }
+{ if (S->catch) { if (!S->failed) { S->failed = 1; S->why = strdup(m); S->line_ = line; } return; } scr_end(); fflush(NULL); if (line) snprintf32(S->small, 64, "line %d: ", line), fputs_err(S->small); fputs_err(m); fputs_err("\n"); exit(1); }
 static void stop_(int line, const char *f, ...) { char b[96]; va_list a; va_start(a, f); tomem(b, 96, f, a, 2); va_end(a); pl_stop(b, line); }
 FAST static void *need(u32 n) { void *p = malloc(n); if (!p) S->catch = 0, pl_stop("out of memory", 0); return p; }
 FAST void *pl_mark(void) { return S->temps; }
@@ -171,7 +172,7 @@ float fmodf(float, float);
 int pl_ipow(int a, int n) { int r = 1; if (n < 0) return a == 1 ? 1 : a == -1 ? n & 1 ? -1 : 1 : 0; for (; n; n >>= 1, a *= a) if (n & 1) r *= a; return r; }
 int pl_idiv(int a, int b, int line) { int q; if (!b) { pl_zero(line); return 0; } if (b == -1) return -(u32)a; q = a / b; return q * b != a && (a ^ b) < 0 ? q - 1 : q; } int pl_imod(int a, int b, int line) { int r; if (!b) { pl_zero(line); return 0; } if (b == -1) return 0; r = a % b; return r && (r ^ b) < 0 ? r + b : r; }
 float pl_fdiv(float a, float b, int line) { if (b == 0) { pl_zero(line); return 0; } return a / b; } float pl_fmod(float a, float b, int line) { float r; if (b == 0) { pl_zero(line); return 0; } r = fmodf(a, b); return r != 0 && (r < 0) != (b < 0) ? r + b : r; }
-int pl_random(int a, int b) { if (S->seed == 1) { int fd = open("/dev/urandom", 0, 0); read(fd, &S->seed, 4); close(fd); S->seed |= 2; } return b < a ? a : a + rand() % (b - a + 1); }
+void pl_seed(int n) { S->seed = n == 1 ? 2 : n; } int pl_random(int a, int b) { if (S->seed == 1) { int fd = open("/dev/urandom", 0, 0); read(fd, &S->seed, 4); close(fd); S->seed |= 2; } return b < a ? a : a + rand() % (b - a + 1); }
 /* files and commands */
 char *pl_read(const char *f) { int fd = open(f, 0, 0), r; u32 n = 0, k = 1024; struct temp *t; char *p; if (fd < 0) { stop_(0, "cannot read %.60s", f); return room_(0); } t = need(k + 9); while ((r = read(fd, (char *)(t + 1) + n, k - n)) > 0) if ((n += r) == k) { if (!(t = realloc(t, (k *= 2) + 9))) S->catch = 0, pl_stop("out of memory", 0); } close(fd); t->what = 0; t->next = S->temps; S->temps = t; p = (char *)(t + 1); p[n] = 0; return p; }
 static void put_(const char *f, const char *s, int how) { int fd = open(f, 01 | 0100 | how, 0644), n = pl_len(s); if (fd < 0 || write(fd, T0(s), n) != n) stop_(0, "cannot write %.60s", f); if (fd >= 0) close(fd); }
@@ -192,7 +193,71 @@ int pl_answer(void) { return S->busy && pl_exists(slot()); }
 char *pl_fetched(void) { char *p; if (!S->busy) return room_(0); while (!pl_exists(slot())) usleep(20000); p = pl_read(slot()); unlink(slot()); S->busy = 0; onward(); return p; }
 char *pl_fetch(const char *u, const char *body) { int st; char *p; while (S->busy && !pl_answer()) usleep(20000); p = sent(curl(u, body), &st); if (st) stop_(0, "cannot fetch %.60s", u); return p; }
 char *pl_time(const char *f) { return pl_output(pl_len(f) ? pl_cat("date ", quote(pl_cat("+", f))) : "date '+%H:%M:%S'"); }
-char *pl_input(const char *q) { char *p = NULL, b[128]; int n; fputs(T0(q), &S->f[1]); fflush(&S->f[1]); if (!fgets(b, 128, &S->f[0])) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
+/* ---- the screen of a terminal: clear, draw, box, colour, key, width, height ----
+ * The first of them turns the terminal around: no echo, every key at once, a page of its own. exit() turns it back,
+ * and so does Ctrl-C. Places count from 0, 0; what lies outside is not drawn, and a text cannot bring commands along. */
+struct scr { u32 old[15]; int raw, page, w, h, now, style; };	/* style: text + 1, ground + 1 << 9, bold, underline, reverse from bit 18; now: what the terminal has */
+static struct scr *scr_(void) { if (!S->scr) { S->scr = need(sizeof *S->scr); memset(S->scr, 0, sizeof *S->scr); S->scr->w = 80; S->scr->h = 24; S->scr->now = -1; } return S->scr; }
+static void raw_(struct scr *c, int on) { u32 t[15]; if (on) { if (ioctl(0, 0x5401, c->old)) return; memcpy(t, c->old, 60); t[0] &= ~0x400; t[3] &= ~10; ioctl(0, 0x5404, t); c->raw = 1; } else if (c->raw) ioctl(0, 0x5404, c->old), c->raw = 0; }	/* no change of Enter, no lines, no echo; Ctrl-C stays a signal */
+static void scr_end(void) { struct scr *c = S->scr; if (!c) return; if (c->page) fputs("\033[0m\033[?25h\033[?1049l", &S->f[1]); fflush(&S->f[1]); raw_(c, 0); c->page = 0; }
+static void scr_sig(int s) { exit(128 + s); }
+static int sized(struct scr *c) { u16 z[4]; int w = c->w, h = c->h; if (!ioctl(1, 0x5413, z) && z[0] && z[1]) c->w = z[1], c->h = z[0]; return w != c->w || h != c->h; }
+static struct scr *page_(int page)
+{
+	struct scr *c = scr_(); u32 a[5] = { (u32)scr_sig };
+	if (!c->raw && !c->page) { atexit(scr_end); syscall(174, 2, (long)a, 0, 8, 0, 0); syscall(174, 15, (long)a, 0, 8, 0, 0); raw_(c, 1); sized(c); }
+	if (page && !c->page) { c->page = 1; S->f[1].line = 0; fputs("\033[?1049h\033[?25l\033[0m\033[2J", &S->f[1]); c->now = 0; }
+	return c;
+}
+static int colour_(const char *s)	/* "red", "white on blue", "bold 204 on 17" */
+{
+	static const char names[] = "black\0\20red\0\313green\0\116yellow\0\335blue\0\113magenta\0\257cyan\0\120white\0\377grey\0\365gray\0\365orange\0\327pink\0\314brown\0\202dark\0\353"; int st = 0, on = 0; char w[12]; u32 n;
+	for (s = T0(s); ; s += n) {
+		const char *p; int v = -1; while (*s == ' ') s++; if (!*s) return st; for (n = 0; s[n] && s[n] != ' '; n++) if (n < 11) w[n] = s[n]; w[n < 11 ? n : 11] = 0;
+		if (!strcmp(w, "on")) { on = 1; continue; } if (!strcmp(w, "bold")) { st |= 1 << 18; continue; } if (!strcmp(w, "underline")) { st |= 1 << 19; continue; } if (!strcmp(w, "reverse")) { st |= 1 << 20; continue; }
+		if (pl_isdigit(w) && atoi(w) < 256) v = atoi(w); else for (p = names; *p; p += strlen(p) + 2) if (!strcmp(p, w)) v = (u8)p[strlen(p) + 1];
+		if (v < 0) { stop_(0, "there is no colour \"%.20s\"; there are red green blue .., 0 to 255", w); return st; }
+		st = on ? (st & ~(511 << 9)) | (v + 1) << 9 : (st & ~511) | (v + 1);
+	}
+}
+static void wear(struct scr *c, int st) { struct file *f = &S->f[1]; if (c->now == st) return; c->now = st; fputs("\033[0", f); if (st & 1 << 18) fputs(";1", f); if (st & 1 << 19) fputs(";4", f); if (st & 1 << 20) fputs(";7", f); if (st & 511) fprintf32(f, ";38;5;%d", (st & 511) - 1); if (st >> 9 & 511) fprintf32(f, ";48;5;%d", (st >> 9 & 511) - 1); fputs("m", f); }
+static void goto_(int x, int y) { fprintf32(&S->f[1], "\033[%d;%dH", y + 1, x + 1); }
+void pl_colour(const char *s) { page_(1)->style = colour_(s); }
+void pl_clear_(void) { struct scr *c = page_(1); wear(c, c->style); fputs("\033[2J", &S->f[1]); }
+int pl_width(void) { struct scr *c = scr_(); sized(c); return c->w; } int pl_height(void) { struct scr *c = scr_(); sized(c); return c->h; }
+void pl_draw(int x, int y, const char *s, const char *how)	/* \n goes on below, at the same x */
+{
+	struct scr *c = page_(1); struct file *f = &S->f[1]; int st = pl_len(how) ? colour_(how) : c->style, k = x, at = 0; if (S->failed) return; if (!(st >> 9 & 511)) st |= c->style & 511 << 9;
+	if (!*(s = T0(s))) goto_(x < 0 ? 0 : x, y < 0 ? 0 : y);
+	while (*s) {
+		u32 n = 1; u8 b = *s; if (b == '\n') { s++; y++; k = x; at = 0; continue; }
+		if (b >= 0xc0) while ((s[n] & 0xc0) == 0x80 && n < 4) n++;
+		if (k >= 0 && k < c->w && y >= 0 && y < c->h) { if (!at) { wear(c, st); goto_(k, y); at = 1; } if (b < 32 || b == 127 || (b >= 0x80 && n == 1) || (b == 0xc2 && (u8)s[1] < 0xa0)) fputc(' ', f); else fwrite(s, 1, n, f); }
+		k++; s += n;
+	}
+}
+void pl_box(int x, int y, int w, int h)	/* a frame, and nothing inside */
+{
+	static const char part[] = "\342\224\214\0\342\224\200\0\342\224\220\0\342\224\202\0 \0\0\0\342\224\202\0\342\224\224\0\342\224\200\0\342\224\230"; struct scr *c = page_(1); int i, j; if (w < 2 || h < 2) return;
+	for (j = 0; j < h; j++) { int r = (j ? j == h - 1 ? 2 : 1 : 0) * 3, at = 0; if (y + j < 0 || y + j >= c->h) continue; wear(c, c->style); for (i = 0; i < w; i++) if (x + i >= 0 && x + i < c->w) { if (!at) goto_(x + i, y + j), at = 1; fputs(part + 4 * (r + (i ? i == w - 1 ? 2 : 1 : 0)), &S->f[1]); } }
+}
+static int more_(int ms) { struct { int fd; short want, got; } p = { 0, 1, 0 }; return poll(&p, 1, ms) > 0; }
+static int get_(void) { u8 b; int r; while ((r = read(0, &b, 1)) < 0 && E == 4) ; if (r != 1) exit(0); return b; }	/* nobody is there any more */
+char *pl_key(int ms)	/* "a", "up", "enter", ..; "" when none came within ms; below 0 it waits as long as it takes */
+{
+	static const char let[] = "Aup\0Bdown\0Cright\0Dleft\0Hhome\0Fend\0Zshift-tab\0", num[] = "1home\0" "2insert\0" "3delete\0" "4end\0" "5pageup\0" "6pagedown\0" "7home\0" "8end\0";
+	struct scr *c = page_(0); u32 from = millis(); int b, n, d = 0; const char *p; char t[8]; fflush(&S->f[1]);
+	for (;;) {
+		int left = ms < 0 ? 200 : ms - (int)(millis() - from); if (left < 0) left = 0; if (left > 200) left = 200;
+		if (sized(c)) return pl_new("resize"); if (!more_(left)) { if (ms >= 0 && (int)(millis() - from) >= ms) return room_(0); continue; }
+		b = get_(); if (b == '\r' || b == '\n') return pl_new("enter"); if (b == 9) return pl_new("tab"); if (b == 8 || b == 127) return pl_new("backspace"); if (b && b < 27) { snprintf32(t, 8, "ctrl-%c", b + 96); return pl_new(t); }
+		if (b != 27) { if (b < 32) continue; for (t[0] = b, n = 1; b >= 0xc0 && n < (b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : 2) && more_(50); ) t[n++] = get_(); t[n] = 0; return pl_new(t); }
+		if (!more_(40)) return pl_new("esc"); b = get_(); if (b != '[' && b != 'O') continue;	/* Alt and a letter */
+		for (d = 0; more_(40) && (b = get_()) < '@'; ) if (!d && b >= '0' && b <= '9') d = b;	/* ESC [ 5 ~, ESC [ 1 ; 5 C */
+		if (b == '~') { for (p = num; *p; p += strlen(p) + 1) if (*p == d) return pl_new(p + 1); } else for (p = let; *p; p += strlen(p) + 1) if (*p == b) return pl_new(p + 1);
+	}
+}
+char *pl_input(const char *q) { char *p = NULL, b[128]; int n, raw = S->scr && S->scr->raw; if (raw) raw_(S->scr, 0); if (S->scr && S->scr->page) fputs("\033[?25h", &S->f[1]); fputs(T0(q), &S->f[1]); fflush(&S->f[1]); p = fgets(b, 128, &S->f[0]); if (raw) raw_(S->scr, 1); if (S->scr && S->scr->page) fputs("\033[?25l", &S->f[1]); if (!p) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
 /* time and pins */
 int pl_pins(int p, int line), pl_level(int p, int line);
