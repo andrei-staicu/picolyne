@@ -258,7 +258,10 @@ char *pl_key(int ms)	/* "a", "up", "enter", ..; "" when none came within ms; bel
 		if (b == '~') { for (p = num; *p; p += strlen(p) + 1) if (*p == d) return pl_new(p + 1); } else for (p = let; *p; p += strlen(p) + 1) if (*p == b) return pl_new(p + 1);
 	}
 }
-char *pl_input(const char *q) { char *p = NULL, b[128]; int n, raw = S->scr && S->scr->raw; if (raw) raw_(S->scr, 0); if (S->scr && S->scr->page) fputs("\033[?25h", &S->f[1]); fputs(T0(q), &S->f[1]); fflush(&S->f[1]); p = fgets(b, 128, &S->f[0]); if (raw) raw_(S->scr, 1); if (S->scr && S->scr->page) fputs("\033[?25l", &S->f[1]); if (!p) { S->eof = 1; return room_(0); } n = strlen(b); if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
+char *pl_input(const char *q) { char *p = NULL, b[128]; int n, raw = S->scr && S->scr->raw; if (raw) raw_(S->scr, 0); if (S->scr && S->scr->page) fputs("\033[?25h", &S->f[1]); fputs(T0(q), &S->f[1]); fflush(&S->f[1]); p = fgets(b, 128, &S->f[0]); if (raw) raw_(S->scr, 1); if (S->scr && S->scr->page) fputs("\033[?25l", &S->f[1]); if (!p) { S->eof = 1; return room_(0); } n = strlen(b); if (n == 127 && b[126] != '\n') {	/* longer than most: as much as the line has, up to 16 KB */
+		int cap = 512; char *q = room_(cap), *r; memcpy(q, b, n); while (fgets(q + n, cap - n, &S->f[0])) { n += strlen(q + n); if (q[n - 1] == '\n' || n < cap - 1 || cap >= 16384) break; r = room_(cap * 2); memcpy(r, q, n); q = r; cap *= 2; }
+		if (q[n - 1] == '\n') n--; q[n] = 0; return q; }
+	if (n && b[n - 1] == '\n') n--; p = bring(b, n); return p; } int pl_eof(void) { int c; if (S->eof) return 1; if (isatty(0)) return 0; /* at a keyboard input() finds out: looking ahead would wait for the next line */ c = fgetc(&S->f[0]); if (c == EOF) return 1; ungetc(c, &S->f[0]); return 0; }
 char *pl_arg(int i) { return bring(i < S->argc ? S->argv[i] : "", i < S->argc ? strlen(S->argv[i]) : 0); } int pl_args(void) { return S->argc - 1; }
 /* time and pins */
 int pl_pins(int p, int line), pl_level(int p, int line);

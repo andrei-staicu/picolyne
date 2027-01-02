@@ -1,0 +1,6 @@
+# input() takes a line of any length, as one text
+n = 0
+while not eof():
+    z = input()
+    n += 1
+    print n, len(z), z[:3], z[-3:]

@@ -601,6 +601,27 @@ static void better(node **q)
 		if (n->op == S_BLOCK || n->op == S_IF || n->op == S_LOOP || n->op == S_DO || n->op == S_TRY) { better(&n->a); if (n->op == S_IF || n->op == S_LOOP || n->op == S_TRY) better(&n->b); each(n->c, nested); } else if (n->op == S_EXPR || n->op == S_RET) each(n->a, nested);
 	}
 }
+/* ---- a few instructions on a condition: no jump over them, but a word in front that says for whom they are ---- */
+static int movable(const u8 *q)	/* 1 or 2 halfwords when this may stand behind IT and leaves the flags alone; else 0 */
+{
+	u32 a = q[0] | q[1] << 8, b = q[2] | q[3] << 8, k = a >> 12, rd = b >> 8 & 15;
+	if (a < 0xe800) return k < 2 ? a >> 11 || a >> 6 & 31 : k == 2 ? !(a & 0x800) : k == 3 ? 1 : k == 4 ? (a < 0x4400 ? (a & 0xff00) != 0x4200 && (a & 0xffc0) != 0x4280 && (a & 0xffc0) != 0x42c0 : ((a & 0xff00) == 0x4400 || (a & 0xff00) == 0x4600) && (a & 0x87) != 0x87) : k > 4 && k < 10 ? 1 : a >> 8 == 0xb2;
+	if ((a & 0xff00) == 0xf800) return (a & 15) != 15 && b >> 12 != 15 && (a & 0x80 || b & 0x800 || !(b & 0xfc0)) ? 2 : 0;	/* loads and stores of whole words and bytes, not from beside pc */
+	if ((a & 0xfe10) == 0xea00 || ((a & 0xfa10) == 0xf000 && !(b & 0x8000))) return rd != 15 ? 2 : 0;
+	if ((a & 0xff80) == 0xfb00 && !(a & 0x40)) return 2;	/* mul, mla */
+	return 0;
+}
+static int several(u32 from, u32 to) { int n = 0, k; for (; from < to; from += 2 * k, n++) if (!(k = movable(T.p + from)) || from + 2 * k > to) return 9; return n; }
+static void either(u32 f0, u32 at_f)	/* the short jump there: if it only leaves out one or two instructions, or chooses between two such pairs */
+{
+	u32 *p = (u32 *)(F.p + at_f), at = p[1], op = T.p[at] | T.p[at + 1] << 8, c, i, *j = NULL; int *lab = (int *)L.p, l = lab[p[2]], m, x, y = 0, k; if ((op & 0xf000) != 0xd000 || l < (int)at + 4 || l > (int)at + 12) return;
+	c = (op >> 8 & 15) ^ 1; if (c > 13) return; for (i = f0; i < F.n; i += 16) { u32 *q = (u32 *)(F.p + i); if (q[0] && q != p && q[1] >= at && (int)q[1] < l) { if (q[0] == 6 && (int)q[1] == l - 2 && T.p[l - 1] == 0xe0) j = q; else return; } }
+	m = j ? lab[j[2]] : l; if (j && (m <= l || m > l + 8)) return; for (k = 0; k < nlabel; k++) if (lab[k] > (int)at && lab[k] < m && lab[k] != (j ? l : -1)) return;
+	if (j) for (i = f0; i < F.n; i += 16) { u32 *q = (u32 *)(F.p + i); if (!q[0] || q == p) continue; if ((int)q[1] >= l && (int)q[1] < m) return; if ((q[0] == 1 || q[0] == 6) && lab[q[2]] == l) return; }	/* somebody else comes to the second part */
+	x = several(at + 2, j ? l - 2 : l); if (j) y = several(l, m); if (x < 1 || x > 2 || (j && (y < 1 || y > 2))) return;
+	{ u32 mask = 0, n = x + y; for (k = 1; k < (int)n; k++) mask = mask << 1 | (k < x ? c & 1 : ~c & 1); mask = (mask << 1 | 1) << (4 - n); op = 0xbf00 | c << 4 | mask; T.p[at] = op; T.p[at + 1] = op >> 8; }
+	p[0] = 0; if (j) { memmove(T.p + l - 2, T.p + l, m - l); T.p[m - 2] = 0; T.p[m - 1] = 0xbf; for (k = 0; k < nlabel; k++) if (lab[k] == l) lab[k] = m; j[0] = 0; }
+}
 static int lost(sym *s) { return !s->glob && s->from && !s->nm && !s->reg && !s->freg; }
 static void giveup(node *n, int before) { if (before && n->op == S_EXPR && n->a->op == N_ASSIGN && n->a->a->op == N_VAR && lost(n->a->a->s)) n->op = S_BLOCK, n->a = NULL; if (before && n->op == N_VAR && lost(n->s)) { node *nx = n->next, *f = twin(n->s->from); int l = n->line; *n = *f; n->next = nx; n->line = l; n->need = 0; } }
 static int uses_lr; static void ending(void) { if (!uses_lr) h(0x4770); else if (saved_ & 0x100) w(0xe8bd, saved_ | 0x8000); else h(0xbd00 | saved_); } static void called_(node *n, int before) { if (before && (n->op == N_CALL || n->op == N_CHECK || n->op == N_NOZERO || n->op == N_MOD || n->op == N_STM || (n->op == N_ASSIGN && n->t->k == T_STRUCT))) uses_lr = 1; }
@@ -656,6 +677,7 @@ void function(sym *f, sym *params, node *body)
 		}
 		T.n -= a;
 	}
+	for (i = f0; i < F.n; i += 16) if (*(u32 *)(F.p + i) == 6) either(f0, i);
 	while (nhead_) {	/* a jump to four bytes that lie across two words costs one more, in every round */
 		int *lab = (int *)L.p, p = lab[head_[--nhead_]]; if (!(p & 2) || p + 2 >= (int)T.n || T.p[p + 1] < 0xe8) continue; h(0); memmove(T.p + p + 2, T.p + p, T.n - p - 2); T.p[p] = 0; T.p[p + 1] = 0xbf;
 		for (i = 0; i < (u32)nlabel; i++) if (lab[i] >= p) lab[i] += 2; for (i = f0; i < F.n; i += 16) if (*(int *)(F.p + i + 4) >= p) *(int *)(F.p + i + 4) += 2;
